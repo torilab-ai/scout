@@ -32,7 +32,7 @@ BINARY = os.getenv('SCOUT_AGENT_BROWSER') or (str(PINNED) if PINNED.exists() els
 MAX_ELEMENTS = 150
 LINE = re.compile(r'^(?P<indent>\s*)- (?P<role>[\w-]+)(?: "(?P<name>(?:[^"\\]|\\.)*)")?(?: \[(?P<attrs>[^\]]*)\])?(?::\s?(?P<value>.*))?$')
 TAP_ROLES = frozenset({'button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio',
-                       'option', 'treeitem', 'combobox', 'listbox', 'slider', 'spinbutton', 'gridcell', 'row', 'cell', 'img', 'summary'})
+                       'option', 'treeitem', 'listbox', 'slider', 'spinbutton', 'gridcell', 'row', 'cell', 'img', 'summary'})
 TEXT_ROLES = frozenset({'textbox', 'searchbox'})
 CHECKABLE = frozenset({'checkbox', 'radio', 'switch', 'menuitemcheckbox', 'menuitemradio'})
 TEXT_NODES = frozenset({'StaticText', 'text', 'heading', 'paragraph'})
@@ -40,6 +40,14 @@ TEXT_NODES = frozenset({'StaticText', 'text', 'heading', 'paragraph'})
 
 def host_of(url: str) -> str:
     return (urlsplit(url).hostname or '').lower()
+
+
+def same_site(host: str, site: str) -> bool:
+    """Whether a page's host belongs to a session's site: the same host, either with or without www., or a subdomain
+    (youtube.com redirects to www.youtube.com; m.example.com belongs to example.com). Never a different domain."""
+    strip = lambda value: (value or '').lower().rstrip('.').removeprefix('www.')
+    host, site = strip(host), strip(site)
+    return bool(host and site) and (host == site or host.endswith('.' + site))
 
 
 def start_url(target: str) -> str:
@@ -272,7 +280,8 @@ class WebDevice(AndroidDevice):
             x, y, w, h = (round(float(box.get(key, 0) or 0)) for key in ('x', 'y', 'width', 'height'))
             enabled = 'disabled' not in attrs
             password = role in TEXT_ROLES and str(next(types, {}).get('value') or '') == 'password'
-            operations = ('TYPE_TEXT',) if role in TEXT_ROLES else ('TAP',) if role in TAP_ROLES else ()
+            # A combobox is usually a text input with suggestions (search boxes); fill refuses one that is a <select>.
+            operations = ('TYPE_TEXT',) if role in TEXT_ROLES else ('TAP', 'TYPE_TEXT') if role == 'combobox' else ('TAP',) if role in TAP_ROLES else ()
             if not enabled:operations = ()
             checkable = role in CHECKABLE or 'checked' in attrs
             index = str(number)

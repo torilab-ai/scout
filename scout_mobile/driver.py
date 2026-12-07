@@ -448,6 +448,9 @@ class DriverSession(WebSessionMixin):
         # Android reports the app as foreground while the lock screen or notification shade covers it; their controls
         # carry System UI resource IDs. Never treat that as the app: its PIN field would accept a credential.
         if self.platform == 'Android' and any(e.resource_id.startswith(SYSTEM_UI) for e in screen.elements):return False
+        if self.platform == 'Web':
+            from .web_device import same_site
+            return any(same_site(foreground, site) for site in (self.package, *self.allowed_packages))
         if foreground and foreground in self.allowed_packages:return True
         # A store payment sheet that pays with a test instrument is part of the purchase under test (allow_store_checkout).
         if self.agent.config.allow_store_checkout and test_payment(screen.text) and (foreground == STORE_PACKAGE or self.platform == 'iOS'):return True
