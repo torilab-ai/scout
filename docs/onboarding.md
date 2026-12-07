@@ -30,9 +30,16 @@ keys to fill. It never asks for the key values.
 scripts/setup.sh          # add --ios for iPhone testing
 ```
 
-Either way you end with the Python environment, Appium and its drivers, the
-dashboard with a migrated database, and a `.env` file. Rerun it after
-every pull; finished steps are skipped.
+Either way you end with the Python environment, Appium and its drivers,
+agent-browser with its Chrome for website testing (skip it with `--no-web`), the
+dashboard with a migrated database, and a `.env` file.
+
+**After a pull.** Setup turns on the repository's git hooks. When a pull or a
+branch switch changes something setup installs (a pinned tool, a dependency, a
+database migration), git prints a notice. Run `scripts/setup.sh` when you see
+it, and finished steps are skipped. Set `SCOUT_AUTO_SETUP=1` in your shell to
+have pulls run setup for you. `diagnose_environment` also reports an outdated
+setup, so Claude can tell you too.
 
 ## What only you can do
 
@@ -89,6 +96,7 @@ violated checkpoint is a possible bug until a person accepts it.
 ## If something fails
 
 - Setup: rerun `scripts/setup.sh --doctor` for Appium's driver checks.
+- Web sessions fail with "agent-browser is not installed": rerun `scripts/setup.sh`.
 - Dashboard says "Workspace unavailable" or returns 503: the local database is
   behind. Restart it (`npm run dev` migrates on start) or rerun `scripts/setup.sh`.
   Use `localhost` or `127.0.0.1` on the same computer; other addresses get no

@@ -197,7 +197,7 @@ function CaseRow({ row, index, props, design, busy, organizing, selected, onSele
     const why = checkedRun ? undefined : notRunNote(props.notes, test.id, latest);
     const byDriver = (run: Run) => run.source === 'Driver session' && test.suite !== 'Driver sessions' && 'driver session';
     const meta = latest ? [latest.snapshot.platform, latest.build, latest.device, byDriver(latest), !checkedRun && `edited since this run (now v${test.revision})`].filter(Boolean).join(' · ') : `${test.platform} · ${detail} · v${test.revision}`;
-    const runnable = ['Android', 'iOS'].includes(test.platform);
+    const runnable = ['Android', 'iOS', 'Web'].includes(test.platform);
     const images = files.filter(file => file.mime.startsWith('image/')).length, videos = files.filter(file => file.mime.startsWith('video/')).length;
     return <div className={`sx-case sx-rise${open ? ' is-open' : ''}`} style={{ animationDelay: `${0.05 * (index % 8)}s` }}>
         <div className="sx-case-line">

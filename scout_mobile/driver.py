@@ -36,6 +36,7 @@ from .safety import (CONSENT_GATE, CONSENT_WORD, CREDENTIAL_MANAGER, GUARD_TEXT,
                      known_credential_prompt, STORE_PACKAGE, money_refusal, store_payment_sheet, store_refusal, test_payment)
 from .skill_import import draft_path
 from .validation import compile_pattern, text_matches, validate_prompt_account
+from .web_actions import WebSessionMixin
 
 SCHEMA_VERSION = 1
 REF = re.compile(r'^@(s[0-9a-f]{10}):e([1-9]\d{0,3})$')
@@ -169,13 +170,22 @@ class Snapshot:
         return self.screen.elements[number - 1] if 1 <= number <= len(self.screen.elements) else None
 
 
-class DriverSession:
+class DriverSession(WebSessionMixin):
     def __init__(self, platform: str, package: str, serial: str, adb: str = 'adb', title: str = '',
                  allow_consent: bool = True, appium_url: str = '', allowed_packages: list[str] | None = None, allow_purchase: bool = True,
                  allow_delete_account: bool = True, allow_transfer: bool = True, allow_store_checkout: bool = True,
                  project: str = 'General', ticket_key: str = '', account: str = '', test_email: str = '', test_password: str = '',
                  reply_detail: str = 'full', covers: list[dict[str, Any]] | None = None):
-        if platform not in {'Android', 'iOS'}:raise DriverError('INVALID_ARGS', 'Platform must be Android or iOS.', retry='never')
+        if platform not in {'Android', 'iOS', 'Web'}:raise DriverError('INVALID_ARGS', 'Platform must be Android, iOS or Web.', retry='never')
+        self.start_url = ''
+        if platform == 'Web':
+            # A Web session's package is the site's host; the start URL is the page it opens. Each session gets its own
+            # agent-browser session (its own browser), named by the serial, unless the host names one to reuse.
+            from .web_device import host_of, start_url
+            try:self.start_url = start_url(package)
+            except ValueError as exc:raise DriverError('INVALID_ARGS', str(exc), retry='never') from None
+            package = host_of(self.start_url)
+            serial = serial or 'web-' + secrets.token_hex(4)
         if not PACKAGE.fullmatch(package or ''):raise DriverError('INVALID_ARGS', 'package must be a valid app package or bundle ID.', retry='never')
         extra = list(dict.fromkeys(item.strip() for item in (allowed_packages or [])))
         if len(extra) > 5 or any(not PACKAGE.fullmatch(item) or item == package for item in extra):
@@ -221,7 +231,7 @@ class DriverSession:
                 'preconditions': ('Allowed packages for this session: ' + ', '.join(extra)) if extra else ''}
         self.agent = Agent(RunConfig(package=package, serial=serial, test_case=case, output=output, adb=adb,
                                      platform=platform, allow_consent=allow_consent, allow_purchase=allow_purchase, allow_delete_account=allow_delete_account, allow_transfer=allow_transfer, allow_store_checkout=allow_store_checkout, mcp_host_text=True, appium_url=appium_url,
-                                     test_email=email, test_password=password))
+                                     test_email=email, test_password=password, start_url=self.start_url))
         self.device = self.agent.device
         self.snapshots: dict[str, Snapshot] = {}
         self.typed_texts: list[str] = []
@@ -510,6 +520,9 @@ class DriverSession:
         """The run pipeline's locked guards, applied to one host-chosen action."""
         agent = self.agent
         label = element.label
+        if element.class_name == 'web-dialog' and element.resource_id == 'dialog-accept':
+            # A browser dialog's OK carries its message's meaning ("Delete this account?"): guard the two together.
+            label = f'{label} {screen.text}'[:300]
         if element.resource_id.startswith(SYSTEM_UI):
             raise DriverError('APP_BOUNDARY', 'That control belongs to Android System UI (lock screen or notification shade), not the app.',
                               'Ask the user to unlock the device or close the shade, then take a new snapshot.', retry='after_user_action')
@@ -678,7 +691,7 @@ class DriverSession:
 
     def _focused_field(self, element: Element, screen: Screen) -> tuple[Element, Screen]:
         """On Android, focus the field first and confirm the intended field took focus (as the pipeline does)."""
-        if self.platform == 'iOS' or element.focused:return element, screen
+        if self.platform != 'Android' or element.focused:return element, screen
         self.device.tap(element, screen)
         # Focusing opens the keyboard, which can slide the field (a bottom sheet moves up). Use the field only once
         # two observations agree on its bounds; an earlier read would locate it where it no longer is.
@@ -731,7 +744,7 @@ class DriverSession:
                 self._show_keyboard(field_element)
                 return
             # iOS picks a key the keyboard actually shows; Android checks the IME first so Back never navigates.
-            if self.platform == 'iOS':self.device.hide_keyboard(field_element)
+            if self.platform != 'Android':self.device.hide_keyboard(field_element)
             else:self._hide_keyboard()
         if keep_keyboard:entry['keep_keyboard'] = True
         reply = self._dispatch('TYPE_TEXT', screen, entry, act)
@@ -1145,11 +1158,13 @@ def start(platform: str, package: str, serial: str, adb: str = 'adb', title: str
     except DriverError as exc:
         return exc.envelope('session_start')
     except (DeviceError, ValueError, OSError) as exc:
-        return DriverError('DEVICE_ERROR', str(exc)[:500], 'Check the device and Appium setup (docs/appium-trial.md, docs/ios-appium.md).', retry='never').envelope('session_start')
+        hint = ('Check that agent-browser is installed (docs/web-agent-browser.md).' if platform == 'Web'
+                else 'Check the device and Appium setup (docs/appium-trial.md, docs/ios-appium.md).')
+        return DriverError('DEVICE_ERROR', str(exc)[:500], hint, retry='never').envelope('session_start')
     session.tree_reads += 1
     with _REGISTRY:_SESSIONS[session.id] = session
-    return ok('session_start', {'session_id': session.id, 'run_id': session.run_id, 'platform': platform, 'package': package, 'device': serial,
-                                'allow_consent': allow_consent, 'allow_purchase': allow_purchase, 'allow_delete_account': allow_delete_account, 'allow_transfer': allow_transfer, 'allow_store_checkout': allow_store_checkout, 'allowed_packages': session.allowed_packages, 'account': session.account or ('from prompt' if session.account_source == 'prompt' else 'default'), 'reply_detail': session.reply_detail, 'device_clock': session.clock,
+    return ok('session_start', {'session_id': session.id, 'run_id': session.run_id, 'platform': platform, 'package': session.package, 'device': session.serial,
+                                **({'start_url': session.start_url} if session.start_url else {}), 'allow_consent': allow_consent, 'allow_purchase': allow_purchase, 'allow_delete_account': allow_delete_account, 'allow_transfer': allow_transfer, 'allow_store_checkout': allow_store_checkout, 'allowed_packages': session.allowed_packages, 'account': session.account or ('from prompt' if session.account_source == 'prompt' else 'default'), 'reply_detail': session.reply_detail, 'device_clock': session.clock,
                                 **({'covered_cases': [{'case_id': case['id'], 'title': case['title'], 'revision': case['revision'],
                                                        'checkpoints': case['checkpoints']} for case in session.covers.values()]} if session.covers else {}),
                                 'snapshot': snapshot})

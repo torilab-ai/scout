@@ -10,6 +10,7 @@ __pycache__/
 *.pyc
 *.egg-info/
 tooling/appium/node_modules/
+tooling/agent-browser/node_modules/
 tooling/driver-bench/node_modules/
 tooling/driver-bench/results/
 tooling/appium/.appium/
@@ -20,3 +21,4 @@ dashboard/tsconfig.tsbuildinfo
 
 # Recorded demo videos and raw takes (large; kept local)
 presentation/assets/demo/
+.scout-setup-stamp

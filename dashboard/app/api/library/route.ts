@@ -9,7 +9,7 @@ const queryInput = z.object({
     action:z.enum(['workspaces','cases','case','suites','history','run']).default('cases'),
     workspace:z.string().uuid().optional(), case_id:z.string().uuid().optional(),
     project:z.string().max(100).optional(), suite:z.string().max(80).optional(),
-    platform:z.enum(['Android','iOS']).optional(), ticket_key:z.string().max(40).optional(),
+    platform:z.enum(['Android','iOS','Web']).optional(), ticket_key:z.string().max(40).optional(),
     q:z.string().max(160).optional(), limit:z.coerce.number().int().min(1).max(50).default(20),
     cursor:z.string().max(1024).optional(), revision:z.coerce.number().int().positive().optional(),
     run_id:z.string().uuid().optional(),

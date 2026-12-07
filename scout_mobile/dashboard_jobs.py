@@ -55,10 +55,15 @@ def start(payload: dict, run_lock) -> str:
         raise ValueError('A complete saved test case is required.')
     import re
     package = str(case.get('app_id') or payload.get('package') or '')
-    if not re.fullmatch(r'[A-Za-z0-9_.]{3,240}', package):
-        raise ValueError('Set a valid app package or bundle ID on the case.')
-    if case.get('platform') not in {'Android', 'iOS'}:
-        raise ValueError('Select Android or iOS on the case.')
+    if case.get('platform') not in {'Android', 'iOS', 'Web'}:
+        raise ValueError('Select Android, iOS or Web on the case.')
+    web_url = ''
+    if case['platform'] == 'Web':
+        from .web_device import case_target
+        package, web_url = case_target(package)
+        if not payload.get('serial'):payload = {**payload, 'serial': 'web'}
+    if not re.fullmatch(r'[A-Za-z0-9_.-]{3,240}', package):
+        raise ValueError('Set a valid app package, bundle ID or Web start URL on the case.')
     execution=check_support(case,case['platform'],getenv('SCOUT_ANDROID_DRIVER') or 'appium')
     negotiate_case(case,execution,payload.get('client_capabilities'))
     grants=validate_authorizations(payload.get('authorizations'),execution)
@@ -131,11 +136,14 @@ def start(payload: dict, run_lock) -> str:
                     JOBS[job_id]['starting_condition_results'] = list(agent.starting_condition_results) if agent else []
             job = JOBS[job_id]
             agent = Agent(RunConfig(package, serial, case, output, adb, steps, 600, str(case.get('assertion_text', '')), allow_consent=allow_consent, allow_purchase=allow_purchase, allow_delete_account=allow_delete_account, allow_transfer=allow_transfer, allow_store_checkout=allow_store_checkout, replay=replay, mcp_host_text=True, on_progress=progress, should_stop=job['_stop'].is_set,authorizations=grants,account_username=str(payload.get('account_username') or ''),
-                                    test_email=email, test_password=password, evidence_level=evidence_level))
+                                    test_email=email, test_password=password, evidence_level=evidence_level, start_url=web_url))
             agent.lease.acquire()
             agent.lease_managed=True
             if mode == 'relaunch':
                 agent.device.terminate(package)
+            if agent.platform == 'Web':
+                # Each Web run has its own new browser, so "current state" is the case's start URL.
+                agent.device.launch(package)
             while True:
                 with agent.device.screen_recording(output), agent.device.suppress_credential_prompts(), (nullcontext() if agent.execution and agent.execution['lifecycle']['notification_policy']=='preserve' else agent.device.suppress_notification_prompt(package)):
                     result = agent.run() if agent._continuation is None else agent.resume_text(job['_text'])

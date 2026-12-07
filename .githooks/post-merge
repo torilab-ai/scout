@@ -1,0 +1,17 @@
+#!/bin/sh
+# Installed by scripts/setup.sh (git config core.hooksPath .githooks). After a pull, say when Scout's tooling or
+# dependencies changed. Set SCOUT_AUTO_SETUP=1 to run scripts/setup.sh right away instead of only telling you.
+root="$(git rev-parse --show-toplevel)" || exit 0
+command -v python3 >/dev/null 2>&1 || exit 0
+state="$(python3 "$root/scripts/setup_stamp.py" 2>/dev/null)" && exit 0
+case "$state" in never*) reason="Scout has not been set up in this checkout yet." ;; *) reason="Changed: ${state#stale: }" ;; esac
+echo
+echo "Scout: tooling changed in this pull. $reason"
+if [ "${SCOUT_AUTO_SETUP:-}" = 1 ]; then
+  echo "Scout: running scripts/setup.sh (SCOUT_AUTO_SETUP=1)..."
+  "$root/scripts/setup.sh" || echo "Scout: setup reported problems; rerun scripts/setup.sh and read its summary."
+else
+  echo "Scout: run  scripts/setup.sh  to install it (finished steps are skipped), then reload the scout MCP server."
+  echo "       Set SCOUT_AUTO_SETUP=1 to have pulls run it for you."
+fi
+exit 0

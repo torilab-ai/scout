@@ -11,8 +11,9 @@ can do. `docs/onboarding.md` is the human version of this flow.
 
 ## Steps
 
-1. **Platform.** If the user mentioned iPhone or iOS, add `--ios`. Otherwise run
-   for Android only; don't ask.
+1. **Platform.** If the user mentioned iPhone or iOS, add `--ios`. Web testing
+   (agent-browser and its Chrome, about 190 MB) is installed by default; add
+   `--no-web` only if the user says they will never test websites. Don't ask.
 2. **Run** `scripts/setup.sh [--ios]` from the repository root. It takes a few
    minutes on a fresh machine (npm installs); run it in the background if your
    shell times out sooner.
