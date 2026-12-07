@@ -22,7 +22,7 @@ from typing import Any
 
 from .config import ROOT
 from .device import DeviceError, Element
-from .web_device import host_of
+from .web_device import host_of, same_site
 
 KEY = re.compile(r'^(?:(?:Control|Alt|Shift|Meta)\+){0,3}(?:[A-Za-z0-9]|F(?:[1-9]|1[0-2])|Enter|Tab|Escape|Backspace|Delete|Space|'
                  r'Arrow(?:Up|Down|Left|Right)|Home|End|PageUp|PageDown|Insert)$')
@@ -77,7 +77,7 @@ class WebSessionMixin:
         if not re.match(r'^https?://', url, re.I) or len(url) > 2000:
             raise _error('INVALID_ARGS', 'url must be an absolute http(s) URL.', retry='never')
         host = host_of(url)
-        if host != self.package and host not in self.allowed_packages:
+        if not any(same_site(host, site) for site in (self.package, *self.allowed_packages)):
             raise _error('APP_BOUNDARY', f'{host or "That URL"} is outside this session ({self.package}).',
                          'Start a session whose allowed_packages lists that host, if the user approves acting there.', retry='never')
         return url

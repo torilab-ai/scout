@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from scout_mobile import web_device
-from scout_mobile.web_device import WebDevice, host_of, start_url
+from scout_mobile.web_device import WebDevice, host_of, same_site, start_url
 
 TREE = '''- heading "Sign in" [level=1, ref=e1]
 - paragraph
@@ -38,6 +38,9 @@ class WebDeviceTests(unittest.TestCase):
         self.assertEqual(start_url('shop.example.com'), 'https://shop.example.com')
         self.assertEqual(host_of('https://Shop.Example.com:8443/a'), 'shop.example.com')
         with self.assertRaises(ValueError):start_url('ftp://x')
+        self.assertTrue(same_site('www.youtube.com', 'youtube.com') and same_site('youtube.com', 'www.youtube.com'))
+        self.assertTrue(same_site('m.youtube.com', 'youtube.com'))
+        self.assertFalse(same_site('notyoutube.com', 'youtube.com') or same_site('youtube.com.evil.net', 'youtube.com'))
 
     def test_observe_maps_tree_to_elements(self):
         device = self.device()
