@@ -880,7 +880,7 @@ def list_test_workspaces(limit: int = 20, cursor: str | None = None) -> dict[str
 
 @mcp.tool()
 def list_test_cases(workspace_id: str, project: str | None = None, suite: str | None = None,
-                    platform: Literal['Android', 'iOS'] | None = None, ticket_key: str | None = None,
+                    platform: Literal['Android', 'iOS', 'Web'] | None = None, ticket_key: str | None = None,
                     query: str | None = None, limit: int = 20, cursor: str | None = None) -> dict[str, Any]:
     """Search saved cases within an explicit workspace. Filters are exact labels;
     query searches title/goal. Returns summaries and next_cursor, not full fixture
@@ -903,7 +903,7 @@ def get_test_case(workspace_id: str, case_id: str, revision: int | None = None) 
 
 @mcp.tool()
 def list_test_suites(workspace_id: str, project: str | None = None,
-                     platform: Literal['Android','iOS'] | None = None,
+                     platform: Literal['Android','iOS','Web'] | None = None,
                      limit: int = 20, cursor: str | None = None) -> dict[str, Any]:
     """List suite groups and case counts in a workspace. Suite identity is its
     project + suite label + platform. Android/iOS groups execute separately.
@@ -1210,6 +1210,7 @@ def run_test_case(workspace_id: str, case_id: str, serial: str,
                     test_email: str = '', test_password: str = '',
                     evidence_level: Literal['standard','minimal'] | None = None) -> dict[str, Any]:
     """Start a saved case asynchronously on an explicitly selected device.
+    For a Web case (platform Web, app_id = start URL) pass serial="web": each run opens its own agent-browser browser.
     Read its definition and prerequisites first; confirm preparation, never invent
     evidence that conditions are met. Device preflight can still return Blocked.
     expected_revision rejects concurrent edits before execution; the accepted
@@ -1278,7 +1279,7 @@ def _suite_cases(client, workspace_id: str, project: str, suite: str, platform: 
 
 @mcp.tool()
 def run_test_suite(workspace_id: str, project: str, suite: str,
-                    platform: Literal['Android','iOS'], serial: str,
+                    platform: Literal['Android','iOS','Web'], serial: str,
                     conditions_confirmed: bool = False, case_ids: list[str] | None = None,
                     start_mode: Literal['current','relaunch'] = 'current', max_steps: int = 40,
                     allow_consent: bool = True, allow_purchase: bool = True, allow_delete_account: bool = True, allow_transfer: bool = True, allow_store_checkout: bool = True, request_id: str | None = None,
@@ -1843,7 +1844,7 @@ def run_android_test(case_file: str, package: str | None = None, serial: str | N
 # ----- Driver mode: the host agent drives the device one action at a time; Scout runs no model. -----
 
 @mcp.tool()
-def mobile_session_start(package: str, platform: Literal['Android', 'iOS'] = 'Android', serial: str | None = None,
+def mobile_session_start(package: str, platform: Literal['Android', 'iOS', 'Web'] = 'Android', serial: str | None = None,
                          title: str = '', launch: bool = True, allow_consent: bool = True, allowed_packages: list[str] | None = None,
                          allow_purchase: bool = True, allow_delete_account: bool = True, allow_transfer: bool = True, allow_store_checkout: bool = True,
                          project: str = 'General', ticket_key: str = '', account: str = '', test_email: str = '', test_password: str = '',
@@ -1877,16 +1878,24 @@ def mobile_session_start(package: str, platform: Literal['Android', 'iOS'] = 'An
     checkpoints with mobile_check(case_id=..., id=<checkpoint id>); ending the session records a result on each case, which
     passes only when every required checkpoint was checked and satisfied.
     On an Android permission dialog, mobile_tap accepts its deny-style button; granting needs allow_consent (on by default).
+    platform='Web' drives a desktop Chrome through agent-browser instead of a device: `package` is the start URL (or a
+    bare host), the session's package becomes the site's host, and allowed_packages lists other hosts it may act on.
+    No serial is needed; each Web session gets its own browser (set SCOUT_WEB_HEADED=1 to watch it). mobile_swipe
+    scrolls, mobile_back is browser Back, and the same refs, checks, guards and evidence apply.
     """
     load_local_env()
     adb_path = adb or getenv("ADB_PATH") or "adb"
     try:
-        device_serial = _select_device(adb_path, serial, platform)
+        device_serial = (serial or '') if platform == 'Web' else _select_device(adb_path, serial, platform)
     except ValueError as exc:
         return {'version': 1, 'ok': False, 'command': 'session_start', 'error': {'code': 'DEVICE_NOT_FOUND', 'message': str(exc), 'suggestion': 'List devices and pass serial explicitly.', 'disposition': {'delivery': 'not_delivered', 'retry': 'never'}}}
     from . import driver
     try:
-        covers = _covered_cases(case_ids, platform, (package or '').strip()) if case_ids else None
+        app_id = (package or '').strip()
+        if platform == 'Web':
+            from .web_device import host_of, start_url
+            app_id = host_of(start_url(app_id))
+        covers = _covered_cases(case_ids, platform, app_id) if case_ids else None
     except ValueError as exc:
         return driver.DriverError('INVALID_ARGS', str(exc)[:500], 'Read the cases with get_test_case, or start without case_ids.', retry='never').envelope('session_start')
     return driver.start(platform, (package or '').strip(), device_serial, adb_path, title, allow_consent, launch, allowed_packages, project, ticket_key, account,
@@ -1952,9 +1961,74 @@ def mobile_swipe(session_id: str, direction: Literal['up', 'down', 'left', 'righ
 
 @mcp.tool()
 def mobile_back(session_id: str) -> dict[str, Any]:
-    """Android: system Back. iOS: taps the screen's single Back button, or refuses."""
+    """Android: system Back. iOS: taps the screen's single Back button, or refuses. Web: the browser's Back."""
     from . import driver
     return driver.call(session_id, 'back', 'back')
+
+
+@mcp.tool()
+def web_act(session_id: str,
+            action: Literal['navigate', 'reload', 'forward', 'pushstate', 'press_key', 'hover', 'focus', 'select', 'upload', 'drag',
+                            'scroll_into_view', 'dblclick', 'dialog_accept', 'dialog_dismiss', 'tab_new', 'tab_switch', 'tab_close',
+                            'frame', 'frame_main', 'wait_url', 'wait_load'],
+            ref: str | None = None, target_ref: str | None = None, value: str | None = None, values: list[str] | None = None,
+            files: list[str] | None = None, url: str | None = None, timeout_ms: int = 10000) -> dict[str, Any]:
+    """Web sessions only: a browser action beyond tap/type/swipe/back. Same guards, step record and snapshot reply as mobile_tap.
+    navigate / pushstate / tab_new take `url` (the session's host or one in allowed_packages). press_key takes `value`
+    (Enter, Tab, Escape, ArrowDown, Control+a ...). hover, focus, scroll_into_view, dblclick, select (value or values:
+    option labels or values), upload (files: local paths), drag (ref onto target_ref) and frame (the ref of an iframe;
+    later snapshots and actions run inside it until frame_main) act on a ref. dialog_accept (value: prompt text) and
+    dialog_dismiss answer an alert/confirm/prompt; accepting is guarded like tapping OK. tab_switch / tab_close take a
+    tab id (value, from web_inspect tabs). wait_url waits for a URL pattern (value, e.g. **/checkout) and wait_load for
+    load, domcontentloaded or networkidle (value)."""
+    from . import driver
+    return driver.call(session_id, 'web_act', 'web_act', action, ref, target_ref, value, values, files, url, timeout_ms)
+
+
+@mcp.tool()
+def web_eval(session_id: str, script: str) -> dict[str, Any]:
+    """Web sessions only: run JavaScript in the page and return its result (redacted, bounded). Recorded as a step,
+    since a script can change the page. Prefer typed actions; use this for state a snapshot cannot show."""
+    from . import driver
+    return driver.call(session_id, 'web_eval', 'web_eval', script)
+
+
+@mcp.tool()
+def web_inspect(session_id: str,
+                what: Literal['console', 'errors', 'network_requests', 'network_request', 'cookies', 'storage_local', 'storage_session',
+                              'tabs', 'dialog', 'title', 'url', 'vitals', 'a11y', 'diff_snapshot', 'html', 'text', 'value', 'attr',
+                              'styles', 'box', 'count', 'visible', 'enabled', 'checked'],
+                ref: str | None = None, value: str | None = None) -> dict[str, Any]:
+    """Web sessions only: read without changing the page. console / errors: page logs and uncaught exceptions.
+    network_requests (value: URL filter) and network_request (value: request id): the request log with bodies.
+    cookies (values redacted), storage_local, storage_session, tabs, dialog, title, url. vitals: Core Web Vitals.
+    a11y: an axe-core WCAG audit (value: tags such as wcag2a,wcag2aa). diff_snapshot: what changed since the last
+    snapshot. html, text, value, attr (value: attribute name), styles, box, count, visible, enabled, checked: one ref.
+    Password values are never read back. Findings here are evidence for you; record verdicts with mobile_check."""
+    from . import driver
+    return driver.call(session_id, 'web_inspect', 'web_inspect', what, ref, value)
+
+
+@mcp.tool()
+def web_browser(session_id: str,
+                command: Literal['viewport', 'device', 'geolocation', 'offline', 'headers', 'color_scheme', 'reduced_motion',
+                                 'cookie_set', 'cookies_clear', 'storage_set', 'storage_clear', 'route', 'unroute', 'har_start',
+                                 'har_stop', 'state_save', 'state_load', 'states', 'record_start', 'record_stop', 'trace_start',
+                                 'trace_stop', 'pdf', 'screenshot_diff', 'console_clear', 'errors_clear', 'network_clear'],
+                name: str | None = None, value: str | None = None, width: int | None = None, height: int | None = None,
+                latitude: float | None = None, longitude: float | None = None, enabled: bool | None = None,
+                url: str | None = None, body: Any = None, abort: bool = False) -> dict[str, Any]:
+    """Web sessions only: set up the browser and capture artifacts. viewport (width, height), device (value, e.g.
+    "iPhone 16 Pro" or "Pixel 9": viewport, user agent and touch; an unknown name lists the supported ones), geolocation (latitude, longitude), offline (enabled), headers
+    (body: object; never Authorization or Cookie), color_scheme (value dark|light), reduced_motion. cookie_set (name,
+    value, url), cookies_clear, storage_set (name, value; url="session" for sessionStorage), storage_clear. route (url
+    pattern; abort=true or body to mock the response), unroute (url, or all). har_start / har_stop (name), trace_start /
+    trace_stop (name), record_start (name, needs ffmpeg) / record_stop, pdf (name), screenshot_diff (name of a baseline
+    PNG in the run folder or runner-output/web-baselines): files go to the run folder as web-<name>.<ext>. state_save / state_load (name)
+    keep a signed-in browser state in runner-output/web-states; states lists them."""
+    from . import driver
+    return driver.call(session_id, 'web_browser', 'web_browser', command, name, value, width, height, latitude, longitude,
+                       enabled, url, body, abort)
 
 
 @mcp.tool()

@@ -1,0 +1,6 @@
+{
+  "name": "scout-agent-browser",
+  "private": true,
+  "description": "Pinned agent-browser for Scout's Web platform. Installed by scripts/setup.sh.",
+  "devDependencies": {"agent-browser": "0.45.0"}
+}

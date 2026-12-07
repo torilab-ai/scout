@@ -40,6 +40,13 @@ mobile testing workflow for this repository.
   The same user-choice rule applies to iOS. Supply the installed Android
   package or iOS bundle ID in `package`; use `search_android_packages` when
   the Android app ID is unknown. Never substitute an Android ID for iOS.
+- For websites, use `platform="Web"` with the start URL in `package` (no serial;
+  see `docs/web-agent-browser.md`). Saved Web cases run with `serial="web"`.
+  Web-only abilities are `web_act`, `web_inspect`, `web_browser` and `web_eval`;
+  act on refs from the latest snapshot as with the mobile tools.
+- If `diagnose_environment` reports `setup` as outdated or missing, or a Web
+  session says agent-browser is not installed, tell the user to run
+  `scripts/setup.sh` (it is safe to rerun) and reload the MCP server.
 - Verify the installed app ID/build and prepared account, permission, fixture,
   and network state. Declaring `conditions_confirmed` does not prove setup.
 - Run only one controller on a device at a time. Never run Scout, ARTEMIS, or

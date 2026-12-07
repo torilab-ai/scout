@@ -88,8 +88,14 @@ class Sessions:
                 raise ValueError('Select 1–100 saved cases in execution order.')
             cases=client.request('/api/library',{'action':'freeze','workspace':packet['workspace_id'],'cases':selected,'runner_capabilities':capabilities()})['cases']
         platform=cases[0]['platform']
-        if any(c['platform']!=platform or not re.fullmatch(r'[A-Za-z0-9_.]{3,240}',c['app_id']) for c in cases):
-            raise ValueError('Select one platform and set an app package or bundle ID on every case.')
+        def valid_app(c):
+            if platform=='Web':
+                from .web_device import case_target
+                try:return bool(case_target(c['app_id'])[0])
+                except ValueError:return False
+            return bool(re.fullmatch(r'[A-Za-z0-9_.]{3,240}',c['app_id']))
+        if any(c['platform']!=platform or not valid_app(c) for c in cases):
+            raise ValueError('Select one platform and set an app package, bundle ID or Web start URL on every case.')
         account_username=validate_account_username(packet.get('account_username') or '')
         grants=packet.get('authorizations') or {}
         if not isinstance(grants,dict):raise ValueError('Authorizations must be a per-case-ID mapping.')
@@ -98,7 +104,7 @@ class Sessions:
             execution=check_support(c,platform,getenv('SCOUT_ANDROID_DRIVER') or 'appium')
             negotiate_case(c,execution,packet.get('client_capabilities'))
             validate_authorizations(grants.get(c['id']),execution)
-        serial=packet.get('serial')
+        serial=packet.get('serial') or ('web' if platform=='Web' else None)
         if not isinstance(serial,str) or serial not in connected(platform,getenv('ADB_PATH') or 'adb'):
             raise ValueError('Choose an authorized connected device for this platform. Never guess when several devices are available.')
         # A function picks this platform's lock, so an Android and an iOS session can run at the same time.

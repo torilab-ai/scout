@@ -81,6 +81,16 @@ def diagnose(serial=None,package=None,workspace_id=None):
         devices=AndroidDevice.connected(getenv('ADB_PATH') or 'adb')
         add('devices','ready' if devices else 'missing','Connect/unlock an authorized Android device.' if not devices else '',serials=devices)
     except Exception:devices=[];add('devices','unavailable','Check adb devices -l and the local ADB executable.')
+    from .web_device import BINARY, available
+    add('web_browser','ready' if available() else 'missing','Run scripts/setup.sh to install the pinned agent-browser and its Chrome (Web platform).' if not available() else '',binary=BINARY)
+    try:
+        import subprocess
+        stamp=subprocess.run([sys.executable,str(ROOT/'scripts'/'setup_stamp.py')],capture_output=True,text=True,timeout=10).stdout.strip()
+        state=stamp.split(':')[0] or 'unverified'
+        add('setup',{'current':'ready','stale':'outdated','never':'missing'}.get(state,'unverified'),
+            '' if state=='current' else 'Run scripts/setup.sh: tooling or dependencies changed since it last ran here (for example after a pull), then reload the MCP server.',
+            changed=stamp.partition(': ')[2].split(', ') if state=='stale' else [])
+    except Exception:add('setup','unverified','Run scripts/setup.sh --check.')
     from .dashboard_jobs import JOBS, LOCK
     with LOCK:active=[{'run_id':k,'status':v['status']} for k,v in JOBS.items() if v['status'] in {'running','awaiting_input'}]
     add('runner_lock','busy' if active or bridge.get('data',{}).get('run_lock_held') else 'unverified','Wait for active runs; bridge lock state also needs its health response.',active=active)

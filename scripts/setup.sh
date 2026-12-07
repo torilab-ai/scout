@@ -3,7 +3,7 @@
 # already done. It never installs system software (uv, Node, JDK, Android SDK,
 # Xcode); it reports what is missing and how to get it.
 #
-#   scripts/setup.sh              # Android + dashboard
+#   scripts/setup.sh              # Android + Web (agent-browser) + dashboard
 #   scripts/setup.sh --ios        # also the iOS (XCUITest) driver
 #   scripts/setup.sh --check      # report only, change nothing
 #   scripts/setup.sh --help
@@ -18,6 +18,7 @@ NODE_MIN="22.13.0"
 
 WITH_IOS=0
 WITH_DASHBOARD=1
+WITH_WEB=1
 CHECK_ONLY=0
 RUN_DOCTOR=0
 
@@ -28,6 +29,7 @@ usage() {
 Options:
   --ios            Install and check the iOS driver (macOS with Xcode only)
   --no-dashboard   Skip dashboard install, build and database migration
+  --no-web         Skip agent-browser and its Chrome (Web platform)
   --doctor         Also run Appium's driver doctor (slower, more detail)
   --check          Report status only; install and change nothing
   -h, --help       Show this help
@@ -38,6 +40,7 @@ for arg in "$@"; do
   case "$arg" in
     --ios) WITH_IOS=1 ;;
     --no-dashboard) WITH_DASHBOARD=0 ;;
+    --no-web) WITH_WEB=0 ;;
     --doctor) RUN_DOCTOR=1 ;;
     --check) CHECK_ONLY=1 ;;
     -h|--help) usage; exit 0 ;;
@@ -73,7 +76,7 @@ run() {
 OS="$(uname -s)"
 
 # --------------------------------------------------------------------------
-step "1/6 Prerequisites"
+step "1/8 Prerequisites"
 
 if have uv; then
   ok "uv $(uv --version 2>/dev/null | awk '{print $2}')"
@@ -160,17 +163,17 @@ if [ "$FAILED" = 1 ]; then
 fi
 
 # --------------------------------------------------------------------------
-step "2/6 Python environment"
+step "2/8 Python environment"
 if [ "$CHECK_ONLY" = 1 ]; then
   if [ -x .venv/bin/python ]; then ok ".venv present"; else warn ".venv missing (run without --check)"; fi
-elif run uv sync; then
-  ok "uv sync"
+elif run uv sync --inexact; then  # --inexact keeps optional extras (e.g. sandbox) a teammate installed
+  ok "uv sync (keeps installed extras)"
 else
   fail "uv sync failed"
 fi
 
 # --------------------------------------------------------------------------
-step "3/6 Local secrets (.env)"
+step "3/8 Local secrets (.env)"
 if [ ! -f .env ]; then
   if [ "$CHECK_ONLY" = 1 ]; then
     warn ".env missing"
@@ -199,7 +202,7 @@ if [ -f .env ]; then
 fi
 
 # --------------------------------------------------------------------------
-step "4/6 Appium and drivers"
+step "4/8 Appium and drivers"
 export APPIUM_HOME="$ROOT/tooling/appium/.appium"
 APPIUM="$ROOT/tooling/appium/node_modules/.bin/appium"
 
@@ -248,7 +251,31 @@ if npm_ci_if_needed tooling/appium "Appium"; then
 fi
 
 # --------------------------------------------------------------------------
-step "5/6 Dashboard"
+step "5/8 Web browser (agent-browser)"
+AGENT_BROWSER="$ROOT/tooling/agent-browser/node_modules/.bin/agent-browser"
+AGENT_BROWSER_VERSION="$(node -p 'require("./tooling/agent-browser/package.json").devDependencies["agent-browser"]' 2>/dev/null)"
+if [ "$WITH_WEB" = 0 ]; then
+  echo "  skipped (--no-web)"
+elif npm_ci_if_needed tooling/agent-browser "agent-browser"; then
+  found="$("$AGENT_BROWSER" --version 2>/dev/null | awk '{print $2}')"
+  if [ -n "$found" ] && [ "$found" = "$AGENT_BROWSER_VERSION" ]; then ok "agent-browser $found"
+  elif [ "$CHECK_ONLY" = 1 ]; then warn "agent-browser $AGENT_BROWSER_VERSION not installed (found: ${found:-none})"
+  else fail "agent-browser $AGENT_BROWSER_VERSION did not install (found: ${found:-none})"; fi
+  # Chrome for Testing, downloaded once per machine into ~/.agent-browser (about 190 MB).
+  if ls -d "$HOME"/.agent-browser/browsers/chrome-* >/dev/null 2>&1; then
+    ok "Chrome for Testing installed"
+  elif [ "$CHECK_ONLY" = 1 ]; then
+    warn "Chrome for Testing missing (run without --check; about 190 MB)"
+  elif [ -x "$AGENT_BROWSER" ] && run "$AGENT_BROWSER" install; then
+    ok "Chrome for Testing installed"
+  else
+    fail "agent-browser install (Chrome download) failed"
+    hint "Linux may need system libraries: $AGENT_BROWSER install --with-deps"
+  fi
+fi
+
+# --------------------------------------------------------------------------
+step "6/8 Dashboard"
 if [ "$WITH_DASHBOARD" = 0 ]; then
   echo "  skipped (--no-dashboard)"
 elif npm_ci_if_needed dashboard "Dashboard"; then
@@ -265,7 +292,7 @@ elif npm_ci_if_needed dashboard "Dashboard"; then
 fi
 
 # --------------------------------------------------------------------------
-step "6/6 Devices"
+step "7/8 Devices"
 if [ -n "$ADB" ]; then
   devices="$("$ADB" devices -l 2>/dev/null | tail -n +2 | sed '/^$/d')"
   if [ -z "$devices" ]; then
@@ -295,6 +322,25 @@ if [ "$WITH_IOS" = 1 ] && [ "$OS" = "Darwin" ]; then
 fi
 
 # --------------------------------------------------------------------------
+step "8/8 Updates after pull"
+if [ "$(git config --get core.hooksPath 2>/dev/null)" = ".githooks" ]; then
+  ok "git hooks report tooling changes after a pull"
+elif [ "$CHECK_ONLY" = 1 ]; then
+  warn "git hooks not enabled (run without --check)"
+elif git config core.hooksPath .githooks; then
+  ok "git hooks enabled: a pull that changes Scout's tooling tells you to rerun setup"
+  hint "set SCOUT_AUTO_SETUP=1 in your shell to have pulls run setup for you"
+else
+  warn "could not enable git hooks (git config core.hooksPath .githooks)"
+fi
+if [ "$CHECK_ONLY" = 1 ]; then
+  stamp="$(python3 scripts/setup_stamp.py 2>/dev/null)"
+  case "$stamp" in current) ok "setup matches this checkout" ;; never*) warn "setup has not completed in this checkout" ;; *) warn "setup is out of date: ${stamp#stale: }"; hint "run scripts/setup.sh" ;; esac
+elif [ "$FAILED" = 0 ]; then
+  python3 scripts/setup_stamp.py --write && ok "recorded this setup (pulls compare against it)"
+fi
+
+# --------------------------------------------------------------------------
 echo
 echo "${C_B}== Summary${C_0}"
 for line in "${SUMMARY[@]}"; do echo "  $line"; done
@@ -309,6 +355,7 @@ ${C_B}Next:${C_0}
      then reload the 'scout' MCP server (/mcp in Claude Code).
   2. Start Claude Code in this folder and try:
      "On my Android device, open the app and confirm the home screen appears."
+     or: "On the web, open https://example.com and check the heading."
   Scout starts Appium and the dashboard when a run needs them.
   Rerun scripts/setup.sh after every pull; finished steps are skipped.
 EOF

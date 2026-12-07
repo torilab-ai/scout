@@ -70,14 +70,17 @@ class RunConfig:
     evidence_level:str=''
     # Saved-path replay: 'heal' hands a stopped replay to the decision agent; 'strict' never calls it (CI release gate).
     replay:str='heal'
+    # Web only: the page a session opens (package is then the site's host).
+    start_url:str=''
 
 class Agent:
     def __init__(self,config:RunConfig):
         self.config=config
         if config.platform and config.test_case.get('platform') and config.platform!=config.test_case['platform']:raise ValueError('Run platform conflicts with the test case.')
         self.platform=config.platform or config.test_case.get('platform') or 'Android'
-        if self.platform not in {'Android','iOS'}:raise ValueError('Platform must be Android or iOS.')
-        backend=config.backend or ('appium' if self.platform=='iOS' else getenv('SCOUT_ANDROID_DRIVER') or 'appium')
+        if self.platform not in {'Android','iOS','Web'}:raise ValueError('Platform must be Android, iOS or Web.')
+        backend=config.backend or ('agent-browser' if self.platform=='Web' else 'appium' if self.platform=='iOS' else getenv('SCOUT_ANDROID_DRIVER') or 'appium')
+        if self.platform=='Web' and backend!='agent-browser':raise ValueError('Web requires the agent-browser backend.')
         if self.platform=='iOS' and backend!='appium':raise ValueError('iOS requires Appium/XCUITest.')
         self.backend=backend
         from .execution_runtime import EVIDENCE_LEVELS
@@ -96,7 +99,10 @@ class Agent:
         self.boundary=Boundary(self) if self.execution else None
         self.protocol=None
         self.lifecycle=None
-        if self.platform=='iOS':
+        if self.platform=='Web':
+            from .web_device import WebDevice
+            self.device=WebDevice(config.serial,config.start_url or config.package)
+        elif self.platform=='iOS':
             from .ios_device import AppiumIOSDevice
             self.device=AppiumIOSDevice(config.serial,config.package,config.appium_url or getenv('SCOUT_APPIUM_URL') or 'http://127.0.0.1:4723')
         elif backend=='appium':
@@ -214,7 +220,7 @@ class Agent:
 
     def screenshot_path(self,screen:Screen,index:int)->Path|None:
         """Privacy policy for evidence capture: the destination path, or None when this screen must not be captured."""
-        if self.platform=='iOS' and not self.device.capture_safe(screen):return None
+        if self.platform!='Android' and not self.device.capture_safe(screen):return None
         # Once credentials are used, capture only screens with no input fields or visible account values.
         if known_credential_prompt(screen.text) or any(secret in screen.xml for secret in self.secrets):return None
         # A focused credential field may show unrelated personal suggestions in the keyboard before typing.
@@ -435,7 +441,7 @@ class Agent:
         if self.verified_account:reason+=f" Verified account: {self.verified_account['username']} (from {self.verified_account['source']})."
         if status!='Passed':reason+=f' Reason code: {reason_code}.'
         device_info=self.capture_device_info()
-        result={'suite':self.redact(str(case.get('suite','Prompt runs'))),'ticket_key':self.redact(str(case.get('ticket_key',''))),'preconditions':self.redact(str(case.get('preconditions',''))),'starting_conditions':self.redact_object(self.starting_conditions),'starting_condition_results':self.redact_object(self.starting_condition_results),'checkpoints':self.checkpoints,'checkpoint_results':list(self.checkpoint_verdicts.values()),'schema_version':1,'source':'Scout iOS runner' if self.platform=='iOS' else 'Scout Android runner','case_id':case.get('id'),'revision':case.get('revision'),'project':self.redact(str(case.get('project','General'))),'case_title':self.redact(str(case.get('title',''))),'goal':self.redact(str(case.get('goal',''))),'case_steps':self.redact(str(case.get('steps',''))),'expected_result':self.redact(str(case.get('expected',''))),'package':self.config.package,'platform':self.platform,'device':self.config.serial,'build':device_info.get('app_version','unknown'),'device_info':device_info,'app_logs':self.capture_app_logs(),'status':status,'notes':self.redact(reason),'expected_text':self.redact(self.config.expected_text),'observed_text':self.redact(screen.text) if screen else '','verification':self.redact_object(self.verification),'elapsed_ms':self.elapsed_ms(),'steps':self.history,'created':datetime.now(timezone.utc).isoformat(),'credential_values_recorded':False,'reason_code':reason_code,'verified_account':self.verified_account}
+        result={'suite':self.redact(str(case.get('suite','Prompt runs'))),'ticket_key':self.redact(str(case.get('ticket_key',''))),'preconditions':self.redact(str(case.get('preconditions',''))),'starting_conditions':self.redact_object(self.starting_conditions),'starting_condition_results':self.redact_object(self.starting_condition_results),'checkpoints':self.checkpoints,'checkpoint_results':list(self.checkpoint_verdicts.values()),'schema_version':1,'source':f'Scout {self.platform} runner','case_id':case.get('id'),'revision':case.get('revision'),'project':self.redact(str(case.get('project','General'))),'case_title':self.redact(str(case.get('title',''))),'goal':self.redact(str(case.get('goal',''))),'case_steps':self.redact(str(case.get('steps',''))),'expected_result':self.redact(str(case.get('expected',''))),'package':self.config.package,'platform':self.platform,'device':self.config.serial,'build':device_info.get('app_version','unknown'),'device_info':device_info,'app_logs':self.capture_app_logs(),'status':status,'notes':self.redact(reason),'expected_text':self.redact(self.config.expected_text),'observed_text':self.redact(screen.text) if screen else '','verification':self.redact_object(self.verification),'elapsed_ms':self.elapsed_ms(),'steps':self.history,'created':datetime.now(timezone.utc).isoformat(),'credential_values_recorded':False,'reason_code':reason_code,'verified_account':self.verified_account}
         if sandbox_report:
             result['sandbox']=sandbox_report
             result['sandbox_scenario']=self.sandbox_session.scenario
@@ -481,7 +487,7 @@ class Agent:
         return result
 
     def capture_device_info(self)->dict[str,str]:
-        if self.platform=='iOS':
+        if self.platform!='Android':
             try:return self.redact_object(self.device.metadata())
             except Exception:return {'package':self.config.package,'automation_backend':self.backend}
         info={'package':self.config.package,'automation_backend':self.backend}
@@ -501,7 +507,7 @@ class Agent:
     def capture_app_logs(self,max_chars:int=20000)->str:
         """Capture a bounded tail for the app process only; logcat may be unavailable."""
         # Bounded in UTF-16 units with a truncation marker: the dashboard measures length that way.
-        if self.platform=='iOS':return bound_log_tail(self.redact(self.device.app_logs(max(max_chars*4,200000))),max_chars)
+        if self.platform!='Android':return bound_log_tail(self.redact(self.device.app_logs(max(max_chars*4,200000))),max_chars)
         try:
             pid=self.device.command('shell','pidof',self.config.package,timeout=5,check=False).stdout.decode(errors='replace').strip().split()
             if not pid or not pid[0].isdigit():return ''
@@ -515,7 +521,7 @@ class Agent:
         running=False
         try:foreground=self.device.foreground()[:240] or 'unknown'
         except Exception:pass
-        try:running=self.device.running(self.config.package) if self.platform=='iOS' else bool(self.device.command('shell','pidof',self.config.package,timeout=5,check=False).stdout.strip())
+        try:running=self.device.running(self.config.package) if self.platform!='Android' else bool(self.device.command('shell','pidof',self.config.package,timeout=5,check=False).stdout.strip())
         except Exception:pass
         return {'captured_at':datetime.now(timezone.utc).isoformat(),'elapsed_ms':self.elapsed_ms(),'foreground':self.redact(foreground),'app_process_running':running,'app_logs':self.capture_app_logs(6000)}
 

@@ -136,7 +136,7 @@ def tap_point(element:Element,screen:Screen|None,blocked:tuple[Rect,...]|list[Re
     raise TargetCovered(f'The target {element.label or element.resource_id or "element"} is covered by other controls or system bars; not tapping it.')
 
 
-TOUCH_MARGIN={'Android':24,'iOS':8}  # px / pt a small control's touch area can reach past its bounds
+TOUCH_MARGIN={'Android':24,'iOS':8,'Web':4}  # px / pt a small control's touch area can reach past its bounds
 
 
 def clear_press_point(screen:Screen,rect:Rect,margin:int)->tuple[int,int]:
