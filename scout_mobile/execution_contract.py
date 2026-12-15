@@ -4,9 +4,14 @@ import hashlib
 import json
 import re
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validator
 
 ID = r'^[A-Za-z0-9_-]{1,40}$'
+# A setup block's action keeps its own ID behind the USE_BLOCK action's ID ("setup.tap_create"), so traces stay
+# readable. Only an execution expanded at run start may hold such IDs; saved definitions never do.
+ACTION_ID = r'^[A-Za-z0-9_-]{1,40}(?:\.[A-Za-z0-9_-]{1,40})?$'
+BLOCK_NAME = r'^[a-z][a-z0-9_]{0,39}$'
+PARAM_NAME = r'^[a-z][a-z0-9_]{0,29}$'
 PACKAGE = r'^[A-Za-z0-9_.]{3,240}$'
 
 class Strict(BaseModel):
@@ -49,8 +54,8 @@ class External(Strict):
     require_return: bool = True
 
 class Action(Strict):
-    id: str = Field(pattern=ID)
-    operation: Literal['TAP','LONG_PRESS','BACK','SWIPE','DRAG','TAP_BURST','PURCHASE_ENTRY','OBSERVE','BACKGROUND','TYPE_TEXT','CLEAR_TEXT','SUBMIT','REQUIRE','RESTART_APP']
+    id: str = Field(pattern=ACTION_ID)
+    operation: Literal['TAP','LONG_PRESS','BACK','SWIPE','DRAG','TAP_BURST','PURCHASE_ENTRY','OBSERVE','BACKGROUND','TYPE_TEXT','CLEAR_TEXT','SUBMIT','REQUIRE','RESTART_APP','USE_BLOCK']
     package: str = Field(pattern=PACKAGE)
     selector: Selector | None = None
     destination: Selector | None = None
@@ -77,8 +82,20 @@ class Action(Strict):
     require_absent: str = Field(default='', max_length=240)
     require_account: bool = False
     reason: str = Field(default='', max_length=200)
+    # USE_BLOCK: the setup block saved for this action's package (and the case's platform), expanded at run start.
+    block: str = Field(default='', max_length=40)
+    params: dict[str, str] = Field(default_factory=dict, max_length=20)
     @model_validator(mode='after')
     def shape(self):
+        if self.operation == 'USE_BLOCK':
+            if not re.fullmatch(BLOCK_NAME,self.block):
+                raise ValueError('USE_BLOCK needs a block name: lowercase letters, digits and underscores, starting with a letter.')
+            if any(not re.fullmatch(PARAM_NAME,k) or len(v)>200 for k,v in self.params.items()):
+                raise ValueError('Block params map lowercase names to text of at most 200 characters.')
+            if self.selector or self.destination or self.optional or self.appear_ms or self.wait_text or self.entry_id:
+                raise ValueError('USE_BLOCK takes only id, package, block and params; the block holds its own selectors and waits.')
+        elif self.block or self.params:
+            raise ValueError('Only USE_BLOCK takes block or params.')
         if self.operation in {'TAP','LONG_PRESS','SWIPE','DRAG','TAP_BURST','TYPE_TEXT','CLEAR_TEXT'} and self.selector is None:
             raise ValueError('This operation requires a grounded selector.')
         if self.operation == 'LONG_PRESS' and self.hold_ms < 300:
@@ -105,7 +122,7 @@ class Action(Strict):
 
 class Temporal(Strict):
     id: str = Field(pattern=ID)
-    after_action: str = Field(pattern=ID)
+    after_action: str = Field(pattern=ACTION_ID)
     mode: Literal['within','never_during','stable_for','ordered','until']
     text: str = Field(min_length=1, max_length=240)
     context_text: str = Field(min_length=1, max_length=240)
@@ -158,6 +175,19 @@ class Media(Strict):
         if self.frame_start_ms>=self.frame_end_ms:raise ValueError('Frame samples must be ordered.')
         return self
 
+def action_features(actions):
+    """Capabilities the actions themselves need."""
+    ops={a.operation if isinstance(a,Action) else a['operation'] for a in actions}
+    needed=set()
+    if ops&{'SWIPE','DRAG'}:needed.add('target_gestures')
+    if 'LONG_PRESS' in ops:needed.add('long_press')
+    if 'TAP_BURST' in ops:needed.add('tap_burst')
+    if 'BACKGROUND' in ops:needed.add('app_background')
+    if ops&{'TYPE_TEXT','CLEAR_TEXT','SUBMIT'}:needed.add('text_entry')
+    if 'RESTART_APP' in ops:needed.add('app_restart')
+    if 'USE_BLOCK' in ops:needed.add('setup_blocks')
+    return needed
+
 class Execution(Strict):
     schema_version: Literal[2] = 2
     required_capabilities: list[str] = Field(default_factory=list, max_length=20)
@@ -170,7 +200,12 @@ class Execution(Strict):
     finish: Literal['verify','model'] = 'verify'
     timeout_seconds: int = Field(default=600, ge=10, le=1800)
     @model_validator(mode='after')
-    def consistent(self):
+    def consistent(self, info: ValidationInfo):
+        expanded=bool((info.context or {}).get('expanded'))
+        if expanded and any(a.operation=='USE_BLOCK' for a in self.actions):
+            raise ValueError('An expanded execution cannot reference another setup block.')
+        if not expanded and any('.' in a.id for a in self.actions):
+            raise ValueError('Action IDs use letters, digits, _ and - only.')
         for items, attr in [(self.actions,'id'),(self.purchase_entries,'id'),(self.temporal_assertions,'id'),(self.media_assertions,'id'),(self.lifecycle.before,'id'),(self.external_flows,'package')]:
             if len({getattr(i,attr) for i in items}) != len(items):
                 raise ValueError('Definition IDs and external packages must be unique within their collection.')
@@ -190,15 +225,9 @@ class Execution(Strict):
                 if action.operation=='PURCHASE_ENTRY':opened=True
             for action in self.actions:
                 if action.operation=='TAP_BURST' and any(action.selector and action.selector.model_dump()==entry.selector.model_dump() for entry in self.purchase_entries):raise ValueError('Purchase entry cannot be dispatched by a tap burst.')
-        needed=set()
+        needed=action_features(self.actions)
         if self.purchase_entries:needed.add('purchase_entry')
         if self.external_flows:needed.add('external_packages')
-        if any(a.operation in {'SWIPE','DRAG'} for a in self.actions):needed.add('target_gestures')
-        if any(a.operation=='LONG_PRESS' for a in self.actions):needed.add('long_press')
-        if any(a.operation=='TAP_BURST' for a in self.actions):needed.add('tap_burst')
-        if any(a.operation=='BACKGROUND' for a in self.actions):needed.add('app_background')
-        if any(a.operation in {'TYPE_TEXT','CLEAR_TEXT','SUBMIT'} for a in self.actions):needed.add('text_entry')
-        if any(a.operation=='RESTART_APP' for a in self.actions):needed.add('app_restart')
         if self.temporal_assertions:needed.add('temporal_ui')
         if self.lifecycle.before or self.lifecycle.notification_policy!='legacy_suppress':needed.add('lifecycle')
         if self.media_assertions:needed.add('media_metadata')
@@ -210,14 +239,14 @@ class Authorizations(Strict):
     purchase_entries: list[str] = Field(default_factory=list, max_length=5)
     clear_data: bool = False
 
-FEATURES={'purchase_entry','external_packages','target_gestures','tap_burst','temporal_ui','lifecycle','media_metadata','network_contract_v2','request_assertions','app_background','text_entry','app_restart','long_press'}
+FEATURES={'purchase_entry','external_packages','target_gestures','tap_burst','temporal_ui','lifecycle','media_metadata','network_contract_v2','request_assertions','app_background','text_entry','app_restart','long_press','setup_blocks'}
 # iOS replays the core path through XCUITest: no ADB lifecycle hooks, app restart/background, bursts, drags,
 # purchase entries or external flows yet.
-IOS_FEATURES={'network_contract_v2','request_assertions','target_gestures','text_entry','long_press'}
+IOS_FEATURES={'network_contract_v2','request_assertions','target_gestures','text_entry','long_press','setup_blocks'}
 IOS_OPERATIONS={'TAP','LONG_PRESS','BACK','SWIPE','OBSERVE','TYPE_TEXT','CLEAR_TEXT','REQUIRE'}
 
-def validate_execution(value):
-    return None if value is None else Execution.model_validate(value).model_dump()
+def validate_execution(value, expanded=False):
+    return None if value is None else Execution.model_validate(value,context={'expanded':expanded}).model_dump()
 
 def fingerprint(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
@@ -229,7 +258,11 @@ def supported(platform='Android', backend='appium'):
     return FEATURES if backend=='appium' else FEATURES-{'tap_burst'}
 
 def check_support(case, platform='Android', backend='appium'):
-    execution=validate_execution(case.get('execution'))
+    # Setup blocks expand here, in place, the first time a run or batch checks the case, so every later check and
+    # the run itself use the block revisions pinned at that moment (see setup_blocks.resolve_case).
+    from .setup_blocks import resolve_case
+    resolve_case(case,platform)
+    execution=validate_execution(case.get('execution'),expanded=bool(case.get('block_expansion')))
     sandbox=case.get('sandbox') or {}
     if sandbox.get('schema_version')==2 and 'network_contract_v2' not in supported(platform,backend):raise ValueError('Network contract v2 is unsupported by this adapter.')
     if execution:

@@ -39,7 +39,7 @@ from .execution_contract import decode_export, validate_execution
 from .capabilities import capabilities, diagnose
 
 
-from . import project_report, skill_import
+from . import project_report, setup_blocks, skill_import
 mcp = FastMCP(PRODUCT_NAME, instructions=skill_import.INSTRUCTIONS)
 CASE_FIELDS = ("id", "revision", "goal", "steps", "expected")
 from .evidence import inventory as evidence_inventory, allowed as evidence_allowed
@@ -263,7 +263,11 @@ def run_mobile_test(
             raise ValueError(f"Set the app package ID on the {case.get('project')} case before running it.")
     if not re.fullmatch(r"[A-Za-z0-9_.-]{3,240}", package):
         raise ValueError("package must be a valid app package or bundle ID.")
+    return _run_case(case, package, platform, serial, max_steps, adb, authorizations, account_username, test_email, test_password)
 
+
+def _run_case(case: dict[str, Any], package: str, platform: str, serial: str | None, max_steps: int, adb: str | None,
+              authorizations: dict[str, Any] | None, account_username: str, test_email: str, test_password: str) -> dict[str, Any]:
     adb_path = adb or getenv("ADB_PATH") or "adb"
     device_serial = _select_device(adb_path, serial, platform)
     output = ROOT / "runner-output" / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
@@ -328,6 +332,7 @@ def get_test_case_template() -> dict[str, Any]:
             "text_matches searches a case-insensitive regular expression (1-300 characters, no repeated repeating groups) in the screen text; use it for formats such as \\d{2}-\\d{2} or \\d+分前 when the exact value varies.",
             "control_state checks one control by exact label (state enabled/disabled/checked/unchecked) without a model; prefer it over classification for on/off controls.",
             "A REQUIRE execution action ends the run as Blocked, naming what is missing, when test data or the account_role is not established.",
+            "When many cases share a setup path, save it once with save_setup_block and start each case with a USE_BLOCK action (id, package, block, params; add setup_blocks to required_capabilities) instead of copying the actions. Before exploring a path to a screen, look for blocks with list_setup_blocks(query=...) and chain them by starts_from/ends_on.",
             "Missing text on the wrong screen does not establish a bug. Use contextual classification when needed.",
             "Do not claim UI evidence proves backend-only or visual-pixel requirements.",
             "Include user-approved ordinary input in steps. Keep credentials in local configuration.",
@@ -655,6 +660,8 @@ def _normalize_case_item(item):
     if package and case.get('app_id') and case['app_id']!=package:
         raise ValueError('Case sets both package and app_id with different values.')
     if package and not case.get('app_id'):case['app_id']=package
+    # A setup block reference must name a saved block with valid params; checked here because the dashboard cannot read the setup-blocks folder.
+    setup_blocks.check_case(case)
     return {**item,'case':case}
 
 
@@ -789,6 +796,126 @@ def draft_typed_path(exploration_run_id: str, texts: list[str] | None = None) ->
     if run.get('platform') != 'Android':
         raise ValueError("Typed execution currently requires Android.")
     return skill_import.draft_path(json.loads((directory / "trace.json").read_text(encoding="utf-8")), str(run.get('package')), texts)
+
+
+@mcp.tool()
+def save_setup_block(block: dict[str, Any], expected_revision: int = 0) -> dict[str, Any]:
+    """Save a reusable setup block: a named typed-action sequence for one app (package) and platform that saved cases
+    start from with {"id":"setup","operation":"USE_BLOCK","package":<package>,"block":<name>,"params":{...}} in their
+    execution actions. block = {name, platform, package, starts_from, ends_on, description, params:[{name, description, default?, choices?}],
+    actions:[typed actions as in a case execution, all in the block's package]}. Write {{param}} in an action's text,
+    wait_text, require_text, require_absent, reason or selector text; add "when":{"param":..,"equals":[..]} (or
+    not_equals) to keep an action only for some values. PURCHASE_ENTRY and USE_BLOCK are not allowed inside a block.
+    starts_from says where it can start, ends_on the screen and state it leaves and ends_on_text a literal text visible
+    there (all required); after names the block that must run just before it ('' if it starts on its own). Every save
+    rewrites the app's MAP.md next to the blocks.
+    expected_revision is 0 for a new block, else the revision you read; every save adds a revision and every case
+    that uses the block runs the new one from its next run. Saving identical content changes nothing. Never executes.
+    """
+    return setup_blocks.save(block, expected_revision)
+
+
+@mcp.tool()
+def list_setup_blocks(package: str | None = None, platform: Literal['Android', 'iOS'] | None = None, query: str | None = None) -> dict[str, Any]:
+    """List the setup blocks in this checkout's setup-blocks folder (shared through git), latest revision of each:
+    name, starts_from, ends_on, params, revision, fingerprint and action count. Filter by app package, platform, or
+    query (text in the name, description, starts_from or ends_on, e.g. "Step 3"). Check here before exploring a path
+    to a screen: chain blocks whose ends_on matches the next block's starts_from. Never executes."""
+    return {'blocks': setup_blocks.list_blocks(platform, package, query)}
+
+
+@mcp.tool()
+def get_setup_block(name: str, package: str, platform: Literal['Android', 'iOS'] = 'Android', revision: int | None = None,
+                    params: dict[str, str] | None = None) -> dict[str, Any]:
+    """Read a setup block, its latest revision unless revision is given (a run records the revision it used). Pass
+    params to preview the actions a case using those params would run, with their expanded IDs. Never executes."""
+    block = setup_blocks.load(platform, package, name, revision)
+    if params is None:
+        return {'block': block, 'chain': setup_blocks.chain(platform, package, name)}
+    preview, records = setup_blocks.expand({'schema_version': 2, 'required_capabilities': ['setup_blocks'], 'actions': [
+        {'id': 'setup', 'operation': 'USE_BLOCK', 'package': package, 'block': name, 'params': params}]}, platform,
+        lambda *_: block)
+    return {'block': block, 'expanded_actions': preview['actions'], 'required_capabilities': preview['required_capabilities'], 'expansion': records[0]}
+
+
+def _block_run_case(name: str, package: str, platform: str, params: dict[str, dict[str, str]] | None,
+                    shared_params: dict[str, str] | None, project: str) -> dict[str, Any]:
+    """An unsaved case that runs `name` after its after-chain and passes only when the block's ends_on_text is visible."""
+    names = setup_blocks.chain(platform, package, name)
+    params = params or {}
+    unknown = sorted(set(params) - set(names))
+    if unknown:
+        raise ValueError(f'params names {unknown[0]!r}, which is not in the chain {" -> ".join(names)}.')
+    actions = []
+    for block_name in names:
+        declared = {p['name'] for p in setup_blocks.load(platform, package, block_name)['params']}
+        given = {k: v for k, v in (shared_params or {}).items() if k in declared} | params.get(block_name, {})
+        actions.append({'id': block_name, 'operation': 'USE_BLOCK', 'package': package, 'block': block_name, 'params': given})
+    execution = {'schema_version': 2, 'required_capabilities': ['setup_blocks'], 'actions': actions, 'finish': 'verify', 'timeout_seconds': 900}
+    expanded, records = setup_blocks.expand(execution, platform)
+    target = setup_blocks.load(platform, package, name)
+    values = records[-1]['params']
+    fill = lambda text: setup_blocks.PLACEHOLDER.sub(lambda m: values.get(m.group(1).strip(), m.group(0)), text)
+    return {'id': f'setup-block-{name}', 'revision': 1, 'platform': platform, 'app_id': package, 'project': project,
+            'suite': 'Setup blocks', 'title': f'Setup block: {name}', 'goal': f'Reach {fill(target["ends_on"])}',
+            'steps': 'Run the setup blocks ' + ' -> '.join(names) + '.', 'expected': fill(target['ends_on']),
+            'assertion_text': fill(target['ends_on_text']), 'execution': execution}
+
+
+@mcp.tool()
+def run_setup_block(name: str, package: str, serial: str, platform: Literal['Android', 'iOS'] = 'Android',
+                    params: dict[str, dict[str, str]] | None = None, shared_params: dict[str, str] | None = None,
+                    account_username: str = '', project: str = 'Setup blocks', dry_run: bool = False) -> dict[str, Any]:
+    """Run one setup block on a device as a smoke test, after the blocks its `after` chain needs, and check that the
+    block's ends_on_text is visible at the end: Passed means the saved path still reaches its screen, Failed or Blocked
+    names the action that broke (its ID is <block>.<action>). params maps a block name to its params; shared_params
+    (e.g. {"name": "Mio"}) goes to every block in the chain that declares that param. Pass account_username when a
+    block checks the account. Runs synchronously on the chosen device (pass its serial; never guess between devices),
+    and the run is saved like any MCP run under `project`. dry_run=True returns the case and the expanded actions
+    without touching the device. To check a whole app, call it for every block in list_setup_blocks, leaves first.
+    """
+    case = _block_run_case(name, package, platform, params, shared_params, project)
+    if dry_run:
+        expanded, records = setup_blocks.expand(case['execution'], platform)
+        return {'dry_run': True, 'case': case, 'expanded_actions': expanded['actions'], 'blocks': records}
+    load_local_env()
+    return _run_case(case, package, platform, serial, 40, None, None, account_username, '', '')
+
+
+@mcp.tool()
+def draft_setup_block(exploration_run_id: str, name: str, description: str = '', texts: list[str] | None = None,
+                      params: dict[str, str] | None = None, first_step: int | None = None, last_step: int | None = None) -> dict[str, Any]:
+    """Draft a setup block from a local exploration or driver-session run, like draft_typed_path. Pass the text typed in
+    the run, in order, as texts; first_step/last_step keep only that part of the run; params maps a param name to the
+    value seen in the run (e.g. {"style": "Anime", "name": "Mio"}), which becomes {{style}} wherever it appears in the
+    actions' text. Returns the draft, review notes, unsupported steps and any validation error. Never saves or
+    executes: review it (add REQUIRE steps, waits, defaults and choices; fill in starts_from, ends_on, ends_on_text and
+    after), then save it with save_setup_block.
+    """
+    drafted = draft_typed_path(exploration_run_id, texts)
+    run = json.loads((_run_directory(exploration_run_id) / 'result.json').read_text(encoding='utf-8'))
+    def kept(action):
+        if first_step is None and last_step is None:
+            return True
+        found = re.fullmatch(r'step_(\d+)', action['id'])
+        return bool(found) and (first_step is None or int(found[1]) >= first_step) and (last_step is None or int(found[1]) <= last_step)
+    actions = [a for a in drafted['execution']['actions'] if kept(a)]
+    literals = dict(params or {})
+    actions, notes = setup_blocks.parameterize(actions, literals)
+    package = str(run.get('package'))
+    review = list(drafted.get('review', [])) + notes
+    if any(a['package'] != package for a in actions):
+        review.append(f'Some steps acted outside {package}; a block acts only in its own package, so remove them.')
+    draft = {'schema_version': 1, 'name': name, 'platform': 'Android', 'package': package, 'description': description,
+             'starts_from': '', 'ends_on': '', 'ends_on_text': '', 'after': '',
+             'params': [{'name': key, 'description': '', 'default': value, 'choices': []} for key, value in literals.items()],
+             'actions': actions}
+    try:
+        setup_blocks.validate_block(draft)
+        error = None
+    except ValueError as problem:
+        error = str(problem)
+    return {'block': draft, 'review': review, 'unsupported': drafted.get('unsupported', []), 'validation_error': error, 'saved': False}
 
 
 @mcp.tool()
