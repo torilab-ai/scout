@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "name": "create_step1",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Account > Switch > Create avatar, backs out of any draft (Back up to 4 times, Close, Confirm), then reopens Create avatar on an empty Step 1. Has a REQUIRE require_account step, so the case needs account_username. From the CA-5567 setup generator.",
+  "starts_from": "Signed in on the test account, any screen with the Account tab; an unfinished avatar draft may be open.",
+  "ends_on": "An empty Step 1 of 3 of the create avatar flow; any old draft was discarded.",
+  "params": [],
+  "actions": [
+    {
+      "id": "open_account",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Account"
+      },
+      "appear_ms": 8000,
+      "wait_text": "Follower",
+      "timeout_ms": 10000
+    },
+    {
+      "id": "check_account",
+      "operation": "REQUIRE",
+      "package": "com.torilab.twomi.uat",
+      "require_account": true,
+      "reason": "This setup discards the unfinished avatar draft, so it runs only on the expected test account."
+    },
+    {
+      "id": "open_switch",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Switch"
+      },
+      "appear_ms": 8000,
+      "wait_text": "Manage accounts",
+      "timeout_ms": 10000
+    },
+    {
+      "id": "open_create",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Create avatar"
+      },
+      "appear_ms": 10000,
+      "wait_text": "of 3",
+      "timeout_ms": 15000
+    },
+    {
+      "id": "back_1",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Back"
+      },
+      "optional": true,
+      "timeout_ms": 3000
+    },
+    {
+      "id": "back_2",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Back"
+      },
+      "optional": true,
+      "timeout_ms": 1500
+    },
+    {
+      "id": "back_3",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Back"
+      },
+      "optional": true,
+      "timeout_ms": 1500
+    },
+    {
+      "id": "back_4",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Back"
+      },
+      "optional": true,
+      "timeout_ms": 1500
+    },
+    {
+      "id": "close_create",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Close"
+      },
+      "appear_ms": 5000,
+      "timeout_ms": 8000
+    },
+    {
+      "id": "confirm_discard",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Confirm"
+      },
+      "optional": true,
+      "timeout_ms": 4000
+    },
+    {
+      "id": "reopen_switch",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Switch"
+      },
+      "appear_ms": 8000,
+      "wait_text": "Manage accounts",
+      "timeout_ms": 10000
+    },
+    {
+      "id": "reopen_create",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Create avatar"
+      },
+      "appear_ms": 10000,
+      "wait_text": "of 3",
+      "timeout_ms": 15000
+    },
+    {
+      "id": "on_step1",
+      "operation": "REQUIRE",
+      "package": "com.torilab.twomi.uat",
+      "require_text": "Step 1 of 3",
+      "reason": "The create flow did not open on an empty Step 1.",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "944cd1c572fc2fc7724b37bff7210357d408790131bc71fcb51e7fb698525b38",
+  "saved_at": "2026-12-15T09:27:39+00:00"
+}

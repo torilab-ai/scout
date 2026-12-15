@@ -77,6 +77,10 @@ class Block(Strict):
     platform: Literal['Android', 'iOS'] = 'Android'
     package: str = Field(pattern=PACKAGE)
     description: str = Field(default='', max_length=1000)
+    # Where the block can start and the screen and state it leaves the app in, so a session can find the block for
+    # the screen it needs and chain blocks (one block's ends_on is the next one's starts_from). {{param}} may appear.
+    starts_from: str = Field(min_length=1, max_length=300)
+    ends_on: str = Field(min_length=1, max_length=300)
     params: list[Param] = Field(default_factory=list, max_length=20)
     # Typed actions as in a case's execution, with {{param}} in their text and an optional `when`.
     actions: list[dict[str, Any]] = Field(min_length=1, max_length=100)
@@ -183,7 +187,7 @@ def validate_block(value: Any) -> dict[str, Any]:
 
 
 def block_fingerprint(block: dict[str, Any]) -> str:
-    return fingerprint({k: block[k] for k in ('schema_version', 'name', 'platform', 'package', 'description', 'params', 'actions')})
+    return fingerprint({k: block[k] for k in Block.model_fields})
 
 
 def load(platform: str, package: str, name: str, revision: int | None = None) -> dict[str, Any]:
@@ -220,14 +224,16 @@ def save(value: Any, expected_revision: int = 0) -> dict[str, Any]:
     return record
 
 
-def list_blocks(platform: str | None = None, package: str | None = None) -> list[dict[str, Any]]:
+def list_blocks(platform: str | None = None, package: str | None = None, query: str | None = None) -> list[dict[str, Any]]:
     root = store()
     found = []
     for folder in sorted(root.glob('*/*/*')) if root.is_dir() else []:
         if (platform and folder.parent.parent.name != platform) or (package and folder.parent.name != package) or not _revisions(folder):
             continue
         block = load(folder.parent.parent.name, folder.parent.name, folder.name)
-        found.append({key: block[key] for key in ('name', 'platform', 'package', 'description', 'params', 'revision', 'fingerprint', 'saved_at')}
+        if query and query.casefold() not in ' '.join((block['name'], block['description'], block['starts_from'], block['ends_on'])).casefold():
+            continue
+        found.append({key: block[key] for key in ('name', 'platform', 'package', 'starts_from', 'ends_on', 'description', 'params', 'revision', 'fingerprint', 'saved_at')}
                      | {'actions': len(block['actions'])})
     return found
 

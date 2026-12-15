@@ -323,7 +323,7 @@ def get_test_case_template() -> dict[str, Any]:
             "text_matches searches a case-insensitive regular expression (1-300 characters, no repeated repeating groups) in the screen text; use it for formats such as \\d{2}-\\d{2} or \\d+分前 when the exact value varies.",
             "control_state checks one control by exact label (state enabled/disabled/checked/unchecked) without a model; prefer it over classification for on/off controls.",
             "A REQUIRE execution action ends the run as Blocked, naming what is missing, when test data or the account_role is not established.",
-            "When many cases share a setup path, save it once with save_setup_block and start each case with a USE_BLOCK action (id, package, block, params; add setup_blocks to required_capabilities) instead of copying the actions. list_setup_blocks shows the saved ones.",
+            "When many cases share a setup path, save it once with save_setup_block and start each case with a USE_BLOCK action (id, package, block, params; add setup_blocks to required_capabilities) instead of copying the actions. Before exploring a path to a screen, look for blocks with list_setup_blocks(query=...) and chain them by starts_from/ends_on.",
             "Missing text on the wrong screen does not establish a bug. Use contextual classification when needed.",
             "Do not claim UI evidence proves backend-only or visual-pixel requirements.",
             "Include user-approved ordinary input in steps. Keep credentials in local configuration.",
@@ -793,10 +793,11 @@ def draft_typed_path(exploration_run_id: str, texts: list[str] | None = None) ->
 def save_setup_block(block: dict[str, Any], expected_revision: int = 0) -> dict[str, Any]:
     """Save a reusable setup block: a named typed-action sequence for one app (package) and platform that saved cases
     start from with {"id":"setup","operation":"USE_BLOCK","package":<package>,"block":<name>,"params":{...}} in their
-    execution actions. block = {name, platform, package, description, params:[{name, description, default?, choices?}],
+    execution actions. block = {name, platform, package, starts_from, ends_on, description, params:[{name, description, default?, choices?}],
     actions:[typed actions as in a case execution, all in the block's package]}. Write {{param}} in an action's text,
     wait_text, require_text, require_absent, reason or selector text; add "when":{"param":..,"equals":[..]} (or
     not_equals) to keep an action only for some values. PURCHASE_ENTRY and USE_BLOCK are not allowed inside a block.
+    starts_from says where it can start and ends_on the screen and state it leaves (both required), so blocks chain.
     expected_revision is 0 for a new block, else the revision you read; every save adds a revision and every case
     that uses the block runs the new one from its next run. Saving identical content changes nothing. Never executes.
     """
@@ -804,10 +805,12 @@ def save_setup_block(block: dict[str, Any], expected_revision: int = 0) -> dict[
 
 
 @mcp.tool()
-def list_setup_blocks(package: str | None = None, platform: Literal['Android', 'iOS'] | None = None) -> dict[str, Any]:
-    """List the setup blocks in this checkout's setup-blocks folder (shared through git), latest revision of each, optionally for one app package or platform:
-    name, params, revision, fingerprint and action count. Never executes."""
-    return {'blocks': setup_blocks.list_blocks(platform, package)}
+def list_setup_blocks(package: str | None = None, platform: Literal['Android', 'iOS'] | None = None, query: str | None = None) -> dict[str, Any]:
+    """List the setup blocks in this checkout's setup-blocks folder (shared through git), latest revision of each:
+    name, starts_from, ends_on, params, revision, fingerprint and action count. Filter by app package, platform, or
+    query (text in the name, description, starts_from or ends_on, e.g. "Step 3"). Check here before exploring a path
+    to a screen: chain blocks whose ends_on matches the next block's starts_from. Never executes."""
+    return {'blocks': setup_blocks.list_blocks(platform, package, query)}
 
 
 @mcp.tool()
@@ -831,7 +834,8 @@ def draft_setup_block(exploration_run_id: str, name: str, description: str = '',
     the run, in order, as texts; first_step/last_step keep only that part of the run; params maps a param name to the
     value seen in the run (e.g. {"style": "Anime", "name": "Mio"}), which becomes {{style}} wherever it appears in the
     actions' text. Returns the draft, review notes, unsupported steps and any validation error. Never saves or
-    executes: review it (add REQUIRE steps, waits, defaults and choices), then save it with save_setup_block.
+    executes: review it (add REQUIRE steps, waits, defaults and choices, and fill in starts_from and ends_on), then
+    save it with save_setup_block.
     """
     drafted = draft_typed_path(exploration_run_id, texts)
     run = json.loads((_run_directory(exploration_run_id) / 'result.json').read_text(encoding='utf-8'))
@@ -848,6 +852,7 @@ def draft_setup_block(exploration_run_id: str, name: str, description: str = '',
     if any(a['package'] != package for a in actions):
         review.append(f'Some steps acted outside {package}; a block acts only in its own package, so remove them.')
     draft = {'schema_version': 1, 'name': name, 'platform': 'Android', 'package': package, 'description': description,
+             'starts_from': '', 'ends_on': '',
              'params': [{'name': key, 'description': '', 'default': value, 'choices': []} for key, value in literals.items()],
              'actions': actions}
     try:

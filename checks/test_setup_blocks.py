@@ -30,6 +30,7 @@ def tap(id, text, **kw):
 def step2_block(**changes):
     block = {
         'name': 'create_step2', 'platform': 'Android', 'package': PKG, 'description': 'Open Step 2 with a style picked.',
+        'starts_from': 'Home', 'ends_on': 'Step 2 of 3 with {{style}} picked',
         'params': [{'name': 'style', 'description': 'Art style', 'default': 'Realistic', 'choices': ['Realistic', 'Anime', 'Chibi']},
                    {'name': 'avatar_name', 'description': 'Name typed in Step 1'}],
         'actions': [
@@ -112,6 +113,13 @@ class BlockValidationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'grounded selector'):
             setup_blocks.validate_block(block)
 
+    def test_starts_from_and_ends_on_required(self):
+        for key in ('starts_from', 'ends_on'):
+            block = step2_block()
+            del block[key]
+            with self.assertRaisesRegex(ValueError, key):
+                setup_blocks.validate_block(block)
+
     def test_duplicate_action_ids_refused(self):
         block = step2_block()
         block['actions'][1]['id'] = 'open_create'
@@ -157,6 +165,8 @@ class StoreTest(BlockStoreCase):
         listed = list_setup_blocks(package=PKG)['blocks']
         self.assertEqual([(b['name'], b['revision'], b['actions']) for b in listed], [('create_step2', 2, 6)])
         self.assertEqual(list_setup_blocks(platform='iOS')['blocks'], [])
+        self.assertEqual(len(list_setup_blocks(query='step 2 OF 3')['blocks']), 1)
+        self.assertEqual(list_setup_blocks(query='Customize')['blocks'], [])
 
     def test_missing_block_and_revision(self):
         with self.assertRaisesRegex(ValueError, 'No setup block'):
@@ -275,7 +285,7 @@ class RunStartExpansionTest(BlockStoreCase):
 
 class RunRecordTest(BlockStoreCase):
     def test_trace_uses_prefixed_ids_and_result_records_block_revision(self):
-        save_setup_block({'name': 'continue_on', 'package': PKG, 'actions': [
+        save_setup_block({'name': 'continue_on', 'package': PKG, 'starts_from': 'Synthetic', 'ends_on': 'Synthetic', 'actions': [
             {'id': 'cta', 'operation': 'TAP', 'package': PKG, 'selector': {'resource_id': 'app:id/cta'}}]}, 0)
         xml = ('<hierarchy><node text="Synthetic" class="Text" bounds="[0,0][500,60]"/>'
                '<node text="Continue" resource-id="app:id/cta" class="Button" clickable="true" bounds="[20,100][420,180]"/></hierarchy>')
@@ -307,7 +317,7 @@ class SharedBlocksTest(unittest.TestCase):
             with self.subTest(block=str(path.relative_to(root))):
                 import json
                 record = json.loads(path.read_text(encoding='utf-8'))
-                block = setup_blocks.validate_block({k: record[k] for k in ('schema_version', 'name', 'platform', 'package', 'description', 'params', 'actions')})
+                block = setup_blocks.validate_block({k: record[k] for k in setup_blocks.Block.model_fields})
                 platform, package, name = path.parts[-4:-1]
                 self.assertEqual((block['platform'], block['package'], block['name']), (platform, package, name))
                 self.assertEqual(record['revision'], int(path.stem))
@@ -324,7 +334,7 @@ class ParameterizeTest(unittest.TestCase):
         self.assertEqual(out[1]['text'], '{{avatar_name}}')
         self.assertEqual(actions[0]['selector']['text'], 'Anime')
         self.assertEqual(len(notes), 4)
-        setup_blocks.validate_block({'name': 'pick', 'package': PKG, 'actions': out,
+        setup_blocks.validate_block({'name': 'pick', 'package': PKG, 'starts_from': 'Step 2', 'ends_on': 'Style picked', 'actions': out,
                                      'params': [{'name': 'style', 'default': 'Anime'}, {'name': 'avatar_name', 'default': 'Mio'}]})
 
 

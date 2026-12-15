@@ -763,7 +763,11 @@ A case refers to a block with one action in its `execution` (and `setup_blocks` 
 `USE_BLOCK` takes only `id`, `package`, `block` and `params`. The block is looked up by the case's platform, the
 action's `package` and the name. Any action can follow it, and a case can use several blocks or the same block twice.
 
-A block is `{name, platform, package, description, params, actions}`:
+A block is `{name, platform, package, starts_from, ends_on, description, params, actions}`:
+
+- `starts_from` (required) says where the block can start, and `ends_on` (required) the screen and state it leaves
+  the app in. Blocks chain: one block's `ends_on` is the next one's `starts_from`, and a case lists them in order.
+  Write each block for one stage of a flow, so cases that stop at different stages share the earlier blocks.
 
 - `params` is a list of `{name, description, default?, choices?}`. A param without a default must be given by every
   case. With `choices`, any other value is refused.
@@ -777,9 +781,9 @@ A block is `{name, platform, package, description, params, actions}`:
 | Tool | Purpose |
 | --- | --- |
 | `save_setup_block(block, expected_revision=0)` | Validates and saves a new revision. Pass `0` for a new block, or the revision you read. Identical content changes nothing. |
-| `list_setup_blocks(package=None, platform=None)` | Lists the latest revision of each block: params, revision, fingerprint and action count. |
+| `list_setup_blocks(package=None, platform=None, query=None)` | Lists the latest revision of each block: `starts_from`, `ends_on`, params, revision, fingerprint and action count. `query` finds text in the name, description, `starts_from` or `ends_on` (for example `"Step 3"`). Check it before exploring a path to a screen. |
 | `get_setup_block(name, package, platform="Android", revision=None, params=None)` | Reads a block, or any earlier revision. Pass `params` to preview the expanded actions and capabilities a case would run. |
-| `draft_setup_block(exploration_run_id, name, description="", texts=None, params=None, first_step=None, last_step=None)` | Drafts a block from a local exploration or driver run, like `draft_typed_path`. `params` maps a param to the value seen in the run (`{"style": "Anime"}`), which becomes `{{style}}` wherever it appears. Never saves. |
+| `draft_setup_block(exploration_run_id, name, description="", texts=None, params=None, first_step=None, last_step=None)` | Drafts a block from a local exploration or driver run, like `draft_typed_path`. `params` maps a param to the value seen in the run (`{"style": "Anime"}`), which becomes `{{style}}` wherever it appears. Fill in `starts_from` and `ends_on` before saving. Never saves. |
 
 **Checked at save time.** `create_test_case`, `update_test_case`, `validate_test_cases`, `import_test_cases` and
 `mark_generated_case_explored` refuse a case if the block is not saved for its platform and package, a param is
