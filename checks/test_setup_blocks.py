@@ -1,0 +1,317 @@
+"""Setup blocks: schema, storage, save-time checks and run-start expansion.
+
+Synthetic inputs only: no device, dashboard or real app is involved. The block below is modelled on the Twomi create
+flow but nothing here was observed on a device.
+"""
+import copy
+import os
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from unittest import mock
+
+from pydantic import ValidationError
+
+from scout_mobile import setup_blocks
+from scout_mobile.agent import Agent, RunConfig
+from scout_mobile.device import AndroidDevice
+from scout_mobile.execution_runtime import Boundary, Protocol
+from scout_mobile.execution_contract import check_support, validate_execution
+from scout_mobile.mcp_server import _normalize_case_item, get_setup_block, list_setup_blocks, save_setup_block
+
+PKG = 'com.example.synthetic'
+
+
+def tap(id, text, **kw):
+    return {'id': id, 'operation': 'TAP', 'package': PKG, 'selector': {'text': text}, **kw}
+
+
+def step2_block(**changes):
+    block = {
+        'name': 'create_step2', 'platform': 'Android', 'package': PKG, 'description': 'Open Step 2 with a style picked.',
+        'params': [{'name': 'style', 'description': 'Art style', 'default': 'Realistic', 'choices': ['Realistic', 'Anime', 'Chibi']},
+                   {'name': 'avatar_name', 'description': 'Name typed in Step 1'}],
+        'actions': [
+            tap('open_create', 'Create avatar', appear_ms=20000, wait_text='Step 1 of 3', timeout_ms=15000),
+            {'id': 'type_name', 'operation': 'TYPE_TEXT', 'package': PKG, 'selector': {'class_name': 'android.widget.EditText'}, 'text': '{{avatar_name}}'},
+            tap('next', 'Next', appear_ms=5000, wait_text='Step 2 of 3', timeout_ms=10000),
+            {'id': 'reveal_chibi', 'operation': 'SWIPE', 'package': PKG, 'selector': {'text': '3D Game'}, 'direction': 'left',
+             'wait_text': 'Chibi', 'timeout_ms': 8000, 'when': {'param': 'style', 'equals': ['Chibi']}},
+            {**tap('pick_style', '{{style}}', appear_ms=5000), 'when': {'param': 'style', 'not_equals': ['Realistic']}},
+            {'id': 'on_step2', 'operation': 'REQUIRE', 'package': PKG, 'require_text': 'Step 2 of 3', 'reason': 'Step 2 for {{avatar_name}} did not open.'},
+        ]}
+    block.update(changes)
+    return block
+
+
+def case_with(actions, capabilities=('setup_blocks',), platform='Android', **execution):
+    return {'id': 'c1', 'revision': 3, 'platform': platform, 'app_id': PKG, 'title': 't',
+            'execution': {'schema_version': 2, 'required_capabilities': list(capabilities), 'actions': actions, **execution}}
+
+
+def use(params=None, id='setup', block='create_step2'):
+    return {'id': id, 'operation': 'USE_BLOCK', 'package': PKG, 'block': block, 'params': params or {}}
+
+
+class BlockStoreCase(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.env = mock.patch.dict(os.environ, {'SCOUT_BLOCKS_DIR': self.folder.name})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+        self.folder.cleanup()
+
+
+class BlockValidationTest(unittest.TestCase):
+    def test_valid_block(self):
+        block = setup_blocks.validate_block(step2_block())
+        self.assertEqual(len(block['actions']), 6)
+
+    def test_undeclared_param_fails(self):
+        block = step2_block()
+        block['actions'][0]['wait_text'] = '{{screen}}'
+        with self.assertRaisesRegex(ValueError, "undeclared param 'screen'"):
+            setup_blocks.validate_block(block)
+
+    def test_unused_param_fails(self):
+        block = step2_block(params=step2_block()['params'] + [{'name': 'mood'}])
+        with self.assertRaisesRegex(ValueError, "'mood' is declared but no action uses it"):
+            setup_blocks.validate_block(block)
+
+    def test_param_outside_text_fields_fails(self):
+        block = step2_block()
+        block['actions'][3]['direction'] = '{{style}}'
+        with self.assertRaisesRegex(ValueError, 'only in text'):
+            setup_blocks.validate_block(block)
+
+    def test_purchase_entry_and_nesting_refused(self):
+        for operation in ('PURCHASE_ENTRY', 'USE_BLOCK'):
+            block = step2_block()
+            block['actions'].append({'id': 'x', 'operation': operation, 'package': PKG})
+            with self.assertRaisesRegex(ValueError, 'cannot use'):
+                setup_blocks.validate_block(block)
+
+    def test_other_package_refused(self):
+        block = step2_block()
+        block['actions'][0]['package'] = 'com.other.app'
+        with self.assertRaisesRegex(ValueError, "block's package"):
+            setup_blocks.validate_block(block)
+
+    def test_when_value_outside_choices_refused(self):
+        block = step2_block()
+        block['actions'][3]['when'] = {'param': 'style', 'equals': ['Pixel']}
+        with self.assertRaisesRegex(ValueError, 'outside its choices'):
+            setup_blocks.validate_block(block)
+
+    def test_invalid_action_shape_refused(self):
+        block = step2_block()
+        del block['actions'][0]['selector']
+        with self.assertRaisesRegex(ValueError, 'grounded selector'):
+            setup_blocks.validate_block(block)
+
+    def test_duplicate_action_ids_refused(self):
+        block = step2_block()
+        block['actions'][1]['id'] = 'open_create'
+        with self.assertRaisesRegex(ValueError, 'unique id'):
+            setup_blocks.validate_block(block)
+
+
+class ReferenceSchemaTest(unittest.TestCase):
+    def test_reference_requires_setup_blocks_capability(self):
+        with self.assertRaisesRegex(ValidationError, 'setup_blocks'):
+            validate_execution(case_with([use()], capabilities=())['execution'])
+
+    def test_reference_takes_no_selector_or_wait(self):
+        for extra in ({'selector': {'text': 'Go'}}, {'wait_text': 'Done'}, {'optional': True}):
+            with self.assertRaisesRegex(ValidationError, 'USE_BLOCK takes only'):
+                validate_execution(case_with([{**use(), **extra}])['execution'])
+
+    def test_bad_block_name_refused(self):
+        with self.assertRaisesRegex(ValidationError, 'block name'):
+            validate_execution(case_with([use(block='Create-Step2')])['execution'])
+
+    def test_block_fields_only_on_use_block(self):
+        with self.assertRaisesRegex(ValidationError, 'Only USE_BLOCK'):
+            validate_execution(case_with([{'id': 'b', 'operation': 'BACK', 'package': PKG, 'params': {'a': 'b'}}], capabilities=())['execution'])
+
+    def test_saved_definitions_cannot_use_expanded_ids(self):
+        with self.assertRaisesRegex(ValidationError, 'letters, digits'):
+            validate_execution(case_with([{'id': 'setup.back', 'operation': 'BACK', 'package': PKG}], capabilities=())['execution'])
+
+
+class StoreTest(BlockStoreCase):
+    def test_revisions_and_conflicts(self):
+        first = save_setup_block(step2_block(), 0)
+        self.assertEqual(first['revision'], 1)
+        with self.assertRaisesRegex(ValueError, 'at revision 1, not 0'):
+            save_setup_block(step2_block(description='changed'), 0)
+        self.assertTrue(save_setup_block(step2_block(), 1)['unchanged'])
+        second = save_setup_block(step2_block(description='changed'), 1)
+        self.assertEqual(second['revision'], 2)
+        self.assertNotEqual(first['fingerprint'], second['fingerprint'])
+        self.assertEqual(get_setup_block('create_step2', PKG, revision=1)['block']['description'], 'Open Step 2 with a style picked.')
+        self.assertEqual(get_setup_block('create_step2', PKG)['block']['revision'], 2)
+        listed = list_setup_blocks(package=PKG)['blocks']
+        self.assertEqual([(b['name'], b['revision'], b['actions']) for b in listed], [('create_step2', 2, 6)])
+        self.assertEqual(list_setup_blocks(platform='iOS')['blocks'], [])
+
+    def test_missing_block_and_revision(self):
+        with self.assertRaisesRegex(ValueError, 'No setup block'):
+            setup_blocks.load('Android', PKG, 'create_step2')
+        save_setup_block(step2_block(), 0)
+        with self.assertRaisesRegex(ValueError, 'no revision 7'):
+            setup_blocks.load('Android', PKG, 'create_step2', 7)
+
+    def test_preview_expansion(self):
+        save_setup_block(step2_block(), 0)
+        preview = get_setup_block('create_step2', PKG, params={'avatar_name': 'Mio', 'style': 'Chibi'})
+        self.assertEqual([a['id'] for a in preview['expanded_actions']],
+                         ['setup.open_create', 'setup.type_name', 'setup.next', 'setup.reveal_chibi', 'setup.pick_style', 'setup.on_step2'])
+        self.assertIn('target_gestures', preview['required_capabilities'])
+
+
+class SaveTimeCheckTest(BlockStoreCase):
+    def setUp(self):
+        super().setUp()
+        save_setup_block(step2_block(), 0)
+
+    def item(self, case):
+        return {'request_id': 'r', 'case': case}
+
+    def test_valid_reference_passes(self):
+        _normalize_case_item(self.item(case_with([use({'avatar_name': 'Mio', 'style': 'Anime'})])))
+
+    def test_unknown_block_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, "No setup block 'create_step9'"):
+            _normalize_case_item(self.item(case_with([use({'avatar_name': 'Mio'}, block='create_step9')])))
+
+    def test_unknown_missing_and_out_of_choice_params_fail(self):
+        for params, message in (({'avatar_name': 'Mio', 'colour': 'red'}, "no param 'colour'"),
+                                ({'style': 'Anime'}, "needs the param 'avatar_name'"),
+                                ({'avatar_name': 'Mio', 'style': 'Pixel'}, 'must be one of')):
+            with self.assertRaisesRegex(ValueError, message):
+                _normalize_case_item(self.item(case_with([use(params)])))
+
+    def test_block_saved_for_other_platform_is_not_found(self):
+        with self.assertRaisesRegex(ValueError, 'on iOS'):
+            _normalize_case_item(self.item(case_with([use({'avatar_name': 'Mio'})], platform='iOS')))
+
+    def test_expanded_case_must_stay_valid(self):
+        # A 190-character name is a valid param, but the REQUIRE reason it fills grows past 200 characters.
+        with self.assertRaisesRegex(ValueError, 'not valid with its setup blocks expanded'):
+            _normalize_case_item(self.item(case_with([use({'avatar_name': 'M' * 190})])))
+
+    def test_cases_without_blocks_are_untouched(self):
+        case = case_with([{'id': 'b', 'operation': 'BACK', 'package': PKG}], capabilities=())
+        self.assertEqual(_normalize_case_item(self.item(copy.deepcopy(case)))['case'], case)
+
+
+class RunStartExpansionTest(BlockStoreCase):
+    def setUp(self):
+        super().setUp()
+        save_setup_block(step2_block(), 0)
+
+    def test_expands_in_place_with_prefixed_ids_and_records_revision(self):
+        case = case_with([use({'avatar_name': 'Mio'}), tap('own', 'Describe her')],
+                         temporal_assertions=[{'id': 'hint', 'after_action': 'setup', 'mode': 'within', 'text': 'Pick a style',
+                                               'context_text': 'Step 2 of 3', 'window_ms': 3000}],
+                         capabilities=('setup_blocks', 'temporal_ui'))
+        saved = copy.deepcopy(case['execution'])
+        execution = check_support(case, 'Android', 'appium')
+        # Realistic (the default) needs neither the swipe nor the style tap.
+        self.assertEqual([a['id'] for a in execution['actions']], ['setup.open_create', 'setup.type_name', 'setup.next', 'setup.on_step2', 'own'])
+        self.assertEqual(execution['actions'][1]['text'], 'Mio')
+        self.assertEqual(execution['actions'][3]['reason'], 'Step 2 for Mio did not open.')
+        self.assertEqual(execution['temporal_assertions'][0]['after_action'], 'setup.on_step2')
+        self.assertIn('text_entry', execution['required_capabilities'])
+        self.assertNotIn('target_gestures', execution['required_capabilities'])
+        record = case['block_expansion']['blocks'][0]
+        self.assertEqual((record['block'], record['revision'], record['params']), ('create_step2', 1, {'style': 'Realistic', 'avatar_name': 'Mio'}))
+        self.assertEqual(case['block_expansion']['source_execution'], validate_execution(saved))
+        self.assertEqual(case['execution'], execution)
+
+    def test_when_keeps_style_specific_actions(self):
+        execution = check_support(case_with([use({'avatar_name': 'Mio', 'style': 'Chibi'})]), 'Android', 'appium')
+        ids = [a['id'] for a in execution['actions']]
+        self.assertIn('setup.reveal_chibi', ids)
+        self.assertEqual(execution['actions'][ids.index('setup.pick_style')]['selector']['text'], 'Chibi')
+        self.assertIn('target_gestures', execution['required_capabilities'])
+
+    def test_pinned_at_first_check_then_edits_apply_to_next_run(self):
+        case = case_with([use({'avatar_name': 'Mio'})])
+        check_support(case, 'Android', 'appium')  # batch start
+        edited = step2_block()
+        edited['actions'][0]['wait_text'] = 'Step 1 of three'
+        save_setup_block(edited, 1)
+        again = check_support(case, 'Android', 'appium')  # the run itself, later in the batch
+        self.assertEqual(again['actions'][0]['wait_text'], 'Step 1 of 3')
+        self.assertEqual(case['block_expansion']['blocks'][0]['revision'], 1)
+        fresh = case_with([use({'avatar_name': 'Mio'})])  # the next run of the saved case
+        self.assertEqual(check_support(fresh, 'Android', 'appium')['actions'][0]['wait_text'], 'Step 1 of three')
+        self.assertEqual(fresh['block_expansion']['blocks'][0]['revision'], 2)
+
+    def test_two_references_to_the_same_block(self):
+        execution = check_support(case_with([use({'avatar_name': 'Mio'}, id='first'), use({'avatar_name': 'Rin'}, id='second')]), 'Android', 'appium')
+        self.assertEqual([a['id'] for a in execution['actions'] if a['operation'] == 'TYPE_TEXT'], ['first.type_name', 'second.type_name'])
+
+    def test_missing_block_blocks_the_run(self):
+        with self.assertRaisesRegex(ValueError, 'No setup block'):
+            check_support(case_with([use(block='gone')]), 'Android', 'appium')
+
+    def test_block_feature_unsupported_on_platform_fails_closed(self):
+        ios = step2_block(platform='iOS', params=[], actions=[{'id': 'away', 'operation': 'BACKGROUND', 'package': PKG}])
+        save_setup_block(ios, 0)
+        with self.assertRaisesRegex(ValueError, 'app_background'):
+            check_support(case_with([use()], platform='iOS'), 'iOS', 'appium')
+
+    def test_too_many_actions_once_expanded(self):
+        own = [{'id': f'b{i}', 'operation': 'BACK', 'package': PKG} for i in range(97)]
+        with self.assertRaisesRegex(ValueError, 'limit is 100'):
+            check_support(case_with([use({'avatar_name': 'Mio'})] + own), 'Android', 'appium')
+
+
+class RunRecordTest(BlockStoreCase):
+    def test_trace_uses_prefixed_ids_and_result_records_block_revision(self):
+        save_setup_block({'name': 'continue_on', 'package': PKG, 'actions': [
+            {'id': 'cta', 'operation': 'TAP', 'package': PKG, 'selector': {'resource_id': 'app:id/cta'}}]}, 0)
+        xml = ('<hierarchy><node text="Synthetic" class="Text" bounds="[0,0][500,60]"/>'
+               '<node text="Continue" resource-id="app:id/cta" class="Button" clickable="true" bounds="[20,100][420,180]"/></hierarchy>')
+        device = AndroidDevice('synthetic')
+        device.size = lambda: (500, 900)
+        screen = device._parse(ET.fromstring(xml), xml)
+        with tempfile.TemporaryDirectory() as folder:
+            case = case_with([use(block='continue_on')])
+            agent = Agent(RunConfig(PKG, 'synthetic', case, Path(folder), backend='appium'))
+            agent.device = mock.Mock()
+            agent.screenshot = mock.Mock(return_value=None)
+            agent.device.observe.return_value = screen
+            agent.device.foreground.return_value = PKG
+            agent.boundary = Boundary(agent)
+            agent.protocol = Protocol(agent)
+            final = agent.protocol.run()
+            self.assertEqual([h['action_id'] for h in agent.history], ['setup.cta'])
+            result = agent.write_result('Passed', 'Synthetic.', final)['execution']
+        self.assertEqual(result['definition']['actions'][0]['operation'], 'USE_BLOCK')
+        self.assertEqual([a['id'] for a in result['expanded_definition']['actions']], ['setup.cta'])
+        self.assertEqual((result['blocks'][0]['block'], result['blocks'][0]['revision']), ('continue_on', 1))
+
+
+class ParameterizeTest(unittest.TestCase):
+    def test_observed_values_become_params(self):
+        actions = [tap('step_4', 'Anime', wait_text='Anime style for Mio'),
+                   {'id': 'step_5', 'operation': 'TYPE_TEXT', 'package': PKG, 'selector': {'class_name': 'android.widget.EditText'}, 'text': 'Mio'}]
+        out, notes = setup_blocks.parameterize(actions, {'style': 'Anime', 'avatar_name': 'Mio'})
+        self.assertEqual(out[0]['selector']['text'], '{{style}}')
+        self.assertEqual(out[0]['wait_text'], '{{style}} style for {{avatar_name}}')
+        self.assertEqual(out[1]['text'], '{{avatar_name}}')
+        self.assertEqual(actions[0]['selector']['text'], 'Anime')
+        self.assertEqual(len(notes), 4)
+        setup_blocks.validate_block({'name': 'pick', 'package': PKG, 'actions': out,
+                                     'params': [{'name': 'style', 'default': 'Anime'}, {'name': 'avatar_name', 'default': 'Mio'}]})
+
+
+if __name__ == '__main__':
+    unittest.main()

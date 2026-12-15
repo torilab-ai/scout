@@ -78,7 +78,9 @@
           "require_account": false,
           "reason": "",
           "appear_ms": 0,
-          "require_absent": ""
+          "require_absent": "",
+          "block": "",
+          "params": {}
         }
       ],
       "temporal_assertions": [],
@@ -509,6 +511,135 @@
         }
       ],
       "schema_version": 2
+    },
+    "valid": false
+  },
+  {
+    "kind": "execution",
+    "name": "setup block reference",
+    "input": {
+      "required_capabilities": [
+        "setup_blocks"
+      ],
+      "actions": [
+        {
+          "id": "setup",
+          "operation": "USE_BLOCK",
+          "package": "com.example.synthetic",
+          "block": "create_step2",
+          "params": {
+            "style": "Anime"
+          }
+        }
+      ]
+    },
+    "valid": true,
+    "normalized": {
+      "schema_version": 2,
+      "required_capabilities": [
+        "setup_blocks"
+      ],
+      "purchase_entries": [],
+      "external_flows": [],
+      "actions": [
+        {
+          "id": "setup",
+          "operation": "USE_BLOCK",
+          "package": "com.example.synthetic",
+          "selector": null,
+          "destination": null,
+          "entry_id": "",
+          "direction": "left",
+          "duration_ms": 300,
+          "hold_ms": 400,
+          "count": 2,
+          "interval_ms": 100,
+          "wait_text": "",
+          "timeout_ms": 5000,
+          "travel": [
+            0.85,
+            0.15
+          ],
+          "background_ms": 3000,
+          "text": "",
+          "optional": false,
+          "appear_ms": 0,
+          "require_text": "",
+          "require_absent": "",
+          "require_account": false,
+          "reason": "",
+          "block": "create_step2",
+          "params": {
+            "style": "Anime"
+          }
+        }
+      ],
+      "temporal_assertions": [],
+      "lifecycle": {
+        "before": [],
+        "notification_policy": "legacy_suppress"
+      },
+      "media_assertions": [],
+      "finish": "verify",
+      "timeout_seconds": 600
+    }
+  },
+  {
+    "kind": "execution",
+    "name": "setup block reference without capability",
+    "input": {
+      "actions": [
+        {
+          "id": "setup",
+          "operation": "USE_BLOCK",
+          "package": "com.example.synthetic",
+          "block": "create_step2",
+          "params": {
+            "style": "Anime"
+          }
+        }
+      ]
+    },
+    "valid": false
+  },
+  {
+    "kind": "execution",
+    "name": "setup block reference with a selector",
+    "input": {
+      "required_capabilities": [
+        "setup_blocks"
+      ],
+      "actions": [
+        {
+          "id": "setup",
+          "operation": "USE_BLOCK",
+          "package": "com.example.synthetic",
+          "block": "create_step2",
+          "params": {
+            "style": "Anime"
+          },
+          "selector": {
+            "text": "Go"
+          }
+        }
+      ]
+    },
+    "valid": false
+  },
+  {
+    "kind": "execution",
+    "name": "block params on another operation",
+    "input": {
+      "actions": [
+        {
+          "id": "b",
+          "operation": "BACK",
+          "package": "com.example.synthetic",
+          "params": {
+            "a": "b"
+          }
+        }
+      ]
     },
     "valid": false
   }

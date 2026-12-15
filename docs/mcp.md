@@ -747,6 +747,59 @@ checkpoints=None)`. It requires a local run for the same app and platform, and r
 corrected steps, the real starting conditions and replacement checkpoints. It trusts the
 caller to have inspected that run and to keep each acceptance criterion covered.
 
+### Setup blocks (shared setup paths)
+
+Many cases start from the same setup, such as discarding a draft and opening Step 2 of a create flow. Save that
+sequence once per app as a **setup block** and start each case from it, instead of copying the actions into every case.
+Editing the block changes every case that uses it from its next run, without re-saving the cases.
+
+A case refers to a block with one action in its `execution` (and `setup_blocks` in `required_capabilities`):
+
+```json
+{"id": "setup", "operation": "USE_BLOCK", "package": "com.example.app", "block": "create_step2",
+ "params": {"style": "Anime", "avatar_name": "Mio"}}
+```
+
+`USE_BLOCK` takes only `id`, `package`, `block` and `params`. The block is looked up by the case's platform, the
+action's `package` and the name. Any action can follow it, and a case can use several blocks or the same block twice.
+
+A block is `{name, platform, package, description, params, actions}`:
+
+- `params` is a list of `{name, description, default?, choices?}`. A param without a default must be given by every
+  case. With `choices`, any other value is refused.
+- `actions` are typed actions as in a case execution (`TAP`, `OBSERVE`, `REQUIRE`, `TYPE_TEXT`, `SWIPE`... with
+  `appear_ms`, `wait_text`, `timeout_ms`, `optional`), all in the block's package. Write `{{param}}` in `text`,
+  `wait_text`, `require_text`, `require_absent`, `reason` or a selector's text. Params are not allowed anywhere else.
+- `"when": {"param": "style", "equals": ["Chibi"]}` (or `not_equals`) keeps an action only for some values, such as a
+  swipe that only one style needs.
+- `PURCHASE_ENTRY` stays in the case, and blocks cannot use other blocks.
+
+| Tool | Purpose |
+| --- | --- |
+| `save_setup_block(block, expected_revision=0)` | Validates and saves a new revision. Pass `0` for a new block, or the revision you read. Identical content changes nothing. |
+| `list_setup_blocks(package=None, platform=None)` | Lists the latest revision of each block: params, revision, fingerprint and action count. |
+| `get_setup_block(name, package, platform="Android", revision=None, params=None)` | Reads a block, or any earlier revision. Pass `params` to preview the expanded actions and capabilities a case would run. |
+| `draft_setup_block(exploration_run_id, name, description="", texts=None, params=None, first_step=None, last_step=None)` | Drafts a block from a local exploration or driver run, like `draft_typed_path`. `params` maps a param to the value seen in the run (`{"style": "Anime"}`), which becomes `{{style}}` wherever it appears. Never saves. |
+
+**Checked at save time.** `create_test_case`, `update_test_case`, `validate_test_cases`, `import_test_cases` and
+`mark_generated_case_explored` refuse a case if the block is not saved for its platform and package, a param is
+unknown, missing or outside its choices, or the case is invalid once expanded (over 100 actions, or text past a length
+limit). The dashboard editor only checks the reference's shape, because blocks live on the runner machine. A case
+saved there with a bad reference is refused when its run starts.
+
+**Expanded at run start.** A single run expands its blocks when it starts. A suite or matrix expands every case's
+blocks when the batch starts, alongside the pinned case revisions, so a block edited during a batch applies from the
+next batch. Expanded actions keep their block IDs behind the reference ID (`setup.open_create`), so the trace shows
+which block step ran. `required_capabilities` gains whatever the block's actions need, and a block feature the
+platform lacks (for example `BACKGROUND` on iOS) refuses the run. A temporal assertion whose `after_action` is the
+`USE_BLOCK` ID fires after the block's last action. `result.json` keeps `execution.definition` as saved, adds
+`execution.expanded_definition` (what ran, covered by `contract_fingerprint` and `execution-evidence.json`), and
+`execution.blocks`, which records each block's `revision`, `fingerprint`, resolved `params` and expanded action IDs.
+
+Blocks are stored on this machine, like sandbox fixtures, in `.scout-blocks/<platform>/<package>/<name>/<revision>.json`
+in the checkout (`SCOUT_BLOCKS_DIR` changes the folder). Every revision is kept. They are not synced to the dashboard,
+so save them on each machine that runs the cases.
+
 Prefer exact text seen in the run as checkpoints. A `final` classification sees only the
 last screen, so it can't judge a clause such as "shows the old caption". Exact-text
 checks are refused when the run contradicts them: `text_present` must be on the final

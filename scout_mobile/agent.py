@@ -370,6 +370,11 @@ class Agent:
             result['sandbox_scenario']=self.sandbox_session.scenario
         if self.execution:
             result['execution']={'schema_version':2,'contract_fingerprint':fingerprint(self.execution),'definition':self.execution,'component':BUILD_IDENTITY,'assertions':self.protocol.results,'evidence':'execution-evidence.json','cleanup_failed':bool(self.lifecycle.failed)}
+            expansion=case.get('block_expansion')
+            if expansion:
+                # definition stays the saved one (with its USE_BLOCK actions), so it still matches the case revision;
+                # the fingerprint and evidence cover the expanded actions that ran, from the block revisions listed.
+                result['execution'].update(definition=expansion['source_execution'],expanded_definition=self.execution,blocks=expansion['blocks'])
         if case.get('matrix'):
             result['matrix']=case['matrix']
         (self.output/'result.json').write_text(json.dumps(result,indent=2,ensure_ascii=False)+'\n',encoding='utf-8')
