@@ -340,6 +340,27 @@ class AndroidDevice:
         try:return datetime.strptime(raw,'%Y-%m-%dT%H:%M:%S%z').isoformat()
         except ValueError:raise DeviceError('The device clock could not be read.') from None
 
+    def density(self) -> int:
+        """Screen density in dpi (the override when one is set), read once per device object; 0 when unknown."""
+        cached=getattr(self,'_density',None)
+        if cached is None:
+            out=self.command('shell','wm','density',timeout=5,check=False).stdout.decode(errors='replace')
+            numbers=re.findall(r'\d+',out)
+            cached=self._density=int(numbers[-1]) if numbers else 0
+        return cached
+
+    def epoch(self) -> float:
+        """The device clock in epoch seconds, the time base of `logcat -v epoch`."""
+        raw=self.command('shell','date','+%s',timeout=5).stdout.decode(errors='replace').strip()
+        if not raw.isdigit():raise DeviceError('The device clock could not be read.')
+        return float(raw)
+
+    def failure_log(self,since:float) -> str:
+        """Crash and ANR records logged since `since` (device epoch seconds): ActivityManager's events and the crash
+        buffer's Java and native stacks, nothing else. Parsed by scout_mobile.app_failures."""
+        return self.command('logcat','-d','-v','epoch','-b','events','-b','crash','-T',f'{since:.3f}',
+                            'am_crash:I','am_anr:I','AndroidRuntime:E','DEBUG:F','*:S',timeout=10,check=False).stdout.decode(errors='replace')
+
     def device_timezone(self) -> str:
         return self.command('shell','getprop','persist.sys.timezone',timeout=5,check=False).stdout.decode(errors='replace').strip()[:60]
 

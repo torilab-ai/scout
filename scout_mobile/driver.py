@@ -165,6 +165,9 @@ class Snapshot:
     device_time: str | None = None
     # Index of each element among the elements sharing its identity, and how many share it.
     twins: dict[str, tuple[int, int]] = field(default_factory=dict)
+    # App health found when the snapshot was taken: new accessibility findings, new crashes/ANRs of the app (Android).
+    accessibility: dict[str, Any] | None = None
+    app_failures: list[dict[str, Any]] = field(default_factory=list)
 
     def element(self, number: int) -> Element | None:
         return self.screen.elements[number - 1] if 1 <= number <= len(self.screen.elements) else None
@@ -259,6 +262,7 @@ class DriverSession(WebSessionMixin):
         try:
             if not self.device.installed(self.package):
                 raise DriverError('APP_NOT_INSTALLED', f'{self.package} is not installed on {self.serial}.', retry='never')
+            self.agent.start_failure_watch()
             if launch:
                 self.device.launch(self.package)
                 screen = self.device.wait_for_content(20)
@@ -391,6 +395,10 @@ class DriverSession(WebSessionMixin):
 
     def _take(self, screen: Screen, foreground: str) -> Snapshot:
         snapshot = Snapshot('s' + secrets.token_hex(5), screen, foreground, self.agent.elapsed_ms(), self._device_time())
+        snapshot.accessibility = self.agent.note_accessibility(screen)
+        if self.agent.app_failure_suspected(screen, foreground):
+            snapshot.app_failures = self.agent.app_failures(new_only=True)
+            if snapshot.app_failures and self.agent.history:self.agent.history[-1].setdefault('app_failures', snapshot.app_failures)
         groups: dict[tuple, list[str]] = {}
         for element in screen.elements:groups.setdefault(identity(element), []).append(element.index)
         for members in groups.values():
@@ -448,6 +456,11 @@ class DriverSession(WebSessionMixin):
                 'ref_count': len(elements), 'complete': len(elements) < 100, 'elements': elements,
                 'text': text[:TEXT_LIMIT], 'text_truncated': len(text) > TEXT_LIMIT}
         if GUARD_TEXT in snapshot.screen.text:data['warning'] = 'The app rejected this device as an emulator.'
+        if snapshot.accessibility:data['accessibility'] = snapshot.accessibility
+        if snapshot.app_failures:
+            data['app_failures'] = [{key: item[key] for key in ('kind', 'process', 'summary')} | {'detail': item['detail'][:6]}
+                                    for item in snapshot.app_failures]
+            data['warning'] = (data.get('warning', '') + ' The app crashed or stopped responding: see app_failures.').strip()
         return data
 
     def _same_app(self, foreground: str) -> bool:
