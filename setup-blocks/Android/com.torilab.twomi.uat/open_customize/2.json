@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "name": "open_customize",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Opens Account and taps Edit. Has a REQUIRE require_account step, so the case needs account_username. From the CA-5567 setup generator.",
+  "starts_from": "Signed in on the test account, on any screen with the bottom tabs, Account included.",
+  "ends_on": "Customize (INFO, OUTFIT, VOICE tabs) of the signed-in avatar, opened from Account > Edit.",
+  "ends_on_text": "Customize",
+  "after": "",
+  "params": [],
+  "actions": [
+    {
+      "id": "open_account",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Account"
+      },
+      "optional": true,
+      "wait_text": "Follower",
+      "timeout_ms": 10000
+    },
+    {
+      "id": "check_account",
+      "operation": "REQUIRE",
+      "package": "com.torilab.twomi.uat",
+      "require_account": true,
+      "reason": "Customize edits the signed-in avatar, so this runs only on the expected test account.",
+      "timeout_ms": 10000
+    },
+    {
+      "id": "open_edit",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Edit"
+      },
+      "appear_ms": 8000,
+      "wait_text": "Customize",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 2,
+  "fingerprint": "4b55ea9e8b21a7d007935dcba6cb17657ec9ce008eb1f345d52d88c4bbd1de88",
+  "saved_at": "2026-12-15T09:59:10+00:00"
+}
