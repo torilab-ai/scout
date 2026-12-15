@@ -65,6 +65,31 @@ class ObserveForeground(Node):
             agent.boundary.check(ctx.foreground,ctx.screen)
 
 
+LOADING_WAIT_SECONDS=30
+
+
+class LoadingWait(Node):
+    name='loading_wait';role='perception';locked=True
+    summary='Wait out a loading overlay that leaves the app with no text and no controls before the decision agent may give up.'
+    requires=('foreground',)
+    def run(self,ctx:RunContext):
+        agent=ctx.agent;screen=ctx.screen
+        if screen is None or screen.elements or screen.text.strip() or ctx.foreground!=agent.config.package:return None
+        # A spinner over a dimmed screen (Twomi after "Bring Mio to life") hides the whole tree; an empty tree is
+        # not a dead end until it stays empty for LOADING_WAIT_SECONDS.
+        started=time.monotonic()
+        while time.monotonic()-started<LOADING_WAIT_SECONDS:
+            if ctx.config.should_stop and ctx.config.should_stop():return None
+            time.sleep(1)
+            fresh=agent.device.observe()
+            if fresh.elements or fresh.text.strip():
+                ctx.screen=fresh
+                if agent.boundary:agent.boundary.check(agent.device.foreground(),fresh)
+                agent.history.append({'step':ctx.step,'operation':'WAIT','label':'Loading screen','note':'waited for content','waited_ms':int((time.monotonic()-started)*1000),'elapsed_ms':agent.elapsed_ms()})
+                return None
+        return None
+
+
 class CredentialPrompt(Node):
     name='credential_prompt';role='guard';locked=True
     summary='Dismiss a recognized Android save-password prompt; stop on an unrecognized one.'

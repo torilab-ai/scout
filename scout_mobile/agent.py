@@ -13,7 +13,7 @@ import re
 import time
 from typing import Any, Callable
 from .config import ROOT,getenv
-from .device import AndroidDevice, DeviceError, Element, Screen
+from .device import INPUT_LIMIT, AndroidDevice, DeviceError, Element, Screen
 from .model import ModelError, choose, field_text
 from .checkpoints import MAX_ELEMENTS, validate_checkpoints, evaluate as evaluate_checkpoints
 from .skill_import import run_note
@@ -627,8 +627,8 @@ class Agent:
     def resume_text(self,value:str)->dict[str,Any]:
         if self._continuation is None or not self._pending_text:
             raise ModelError('This Scout run is not waiting for text input.')
-        if not isinstance(value,str) or not value.strip() or len(value)>200:
-            raise ModelError('Text input must contain 1–200 characters.')
+        if not isinstance(value,str) or not value.strip() or len(value)>INPUT_LIMIT:
+            raise ModelError(f'Text input must contain 1–{INPUT_LIMIT} characters.')
         return self._advance(value)
 
     def _advance(self,value:str|None=None,start:bool=False)->dict[str,Any]:

@@ -95,6 +95,10 @@ saved case end to end and check that its result is in your dashboard.
 Before filing a bug from a Failed run, review the checkpoint evidence: a
 violated checkpoint is a possible bug until a person accepts it.
 
+## Before you test a ticket
+
+Read [what Scout needs to test a ticket](ticket-inputs.md). It lists the inputs to collect before the first batch, including the spec, app build, phone, accounts, data and decisions, and the setup order to follow.
+
 ## If something fails
 
 - Setup: rerun `scripts/setup.sh --doctor` for Appium's driver checks.

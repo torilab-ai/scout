@@ -104,6 +104,14 @@ class ChooseAccountTest(unittest.TestCase):
             report = actors.check_cases(cases, actors.load(), {'creator': ['main']}, {'main': facts(tickets=tickets)}, STYLES)
             self.assertEqual((report['counts']['ready'], len(report['ticket_warnings'])), (3, warnings))
 
+    def test_each_paying_account_gets_its_balance_against_what_its_cases_need(self):
+        cases = [case('Signed in. Spends about 4 ticket(s).', f'TC-1-0{n}') for n in range(3)] + [case('Signed in', 'TC-1-09')]
+        cases.append({**case('Signed in. Spends about 9 ticket(s).', 'TC-1-08'), 'sandbox': {'scenario': 'x'}})  # Fixtures spend nothing real.
+        report = actors.check_cases(cases, actors.load(), {'creator': ['main']}, {'main': facts(tickets=11)}, STYLES)
+        self.assertEqual(report['ticket_balances'], [{'account': 'main', 'tickets': 11, 'needed': 12, 'enough': False}])
+        self.assertEqual(len(actors.short_of_tickets(report['ticket_balances'], '')), 1)
+        self.assertEqual(actors.short_of_tickets([{'account': 'main', 'tickets': 12, 'needed': 12, 'enough': True}], ''), [])
+
     def test_report_groups_one_fix_for_many_cases(self):
         cases = [case('Signed in', f'TC-1-0{n}') for n in range(3)] + [case('Guest', 'TC-1-09')]
         report = actors.check_cases(cases, actors.load(), {}, None, STYLES)
@@ -214,6 +222,24 @@ class ToolTest(unittest.TestCase):
         self.assertIn('not set', report['database'])
         self.assertEqual(report['logins_missing'], ['creator'])
         self.assertFalse(report['execution_started'])
+
+
+class LoginsMissingTest(unittest.TestCase):
+    REPORT = {'by_actor': {'creator': 2, 'newcomer': 1, 'guest': 1},
+              'cases': [{'actor': 'creator', 'account': 'shared_dog'}, {'actor': 'creator', 'account': 'shared_dog'},
+                        {'actor': 'newcomer', 'account': 'own_pw'}, {'actor': 'guest', 'account': None}]}
+
+    def run_check(self, usable, env=None):
+        with patch.object(mcp_server, 'fixed_uat_passwords', lambda: ['Shared-1']), \
+                patch.object(mcp_server.account_switch, 'loginnable', lambda names: set(usable) & set(names)), \
+                patch.dict(os.environ, {'SCOUT_ACCOUNT_NEWCOMER_EMAIL': '', 'JEV_ACCOUNT_NEWCOMER_EMAIL': '', **(env or {})}):
+            return mcp_server._logins_missing(self.REPORT, {'guest'})
+
+    def test_shared_password_counts_only_for_accounts_it_matches(self):
+        self.assertEqual(self.run_check({'shared_dog'}), ['newcomer'])
+
+    def test_per_actor_env_login_covers_an_account_with_its_own_password(self):
+        self.assertEqual(self.run_check({'shared_dog'}, {'SCOUT_ACCOUNT_NEWCOMER_EMAIL': 'x', 'SCOUT_ACCOUNT_NEWCOMER_PASSWORD': 'y'}), [])
 
 
 class AutoPickTest(unittest.TestCase):

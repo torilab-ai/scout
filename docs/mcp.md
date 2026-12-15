@@ -102,7 +102,8 @@ It checks again after a case that may have changed the account, such as creating
 ### Running a batch
 
 `run_suite_by_actor` (Twomi Android UAT), or `run_test_suite` with `keep_going=true` (any app or platform), runs a whole suite
-with nobody watching. The person approves once, before it starts: the accounts and `ticket_limit`.
+with nobody watching. Nobody needs to approve it. `run_suite_by_actor` picks the accounts and checks their ticket balances
+itself (see **Tickets** below). `run_test_suite` takes the `ticket_limit` you pass.
 
 | Situation | What the batch does |
 | --- | --- |
@@ -117,8 +118,11 @@ with nobody watching. The person approves once, before it starts: the accounts a
 
 - **Second try:** unclear results and execution errors run once more at the end. Failed and Blocked cases do not, and neither
   does a case that may have spent tickets.
-- **Tickets:** a case's cost comes from "Spends about N tickets" in its preconditions. Cases that do not fit in what is left of
-  `ticket_limit` (default 0) are left out with that reason. During a run, Scout refuses a spending control beyond the case's
+- **Tickets:** a case's cost comes from "Spends about N tickets" in its preconditions. In `run_suite_by_actor`, `ticket_limit`
+  defaults to `tickets_needed`, the total of those costs. Before starting, it reads each paying account's balance in the UAT
+  database and lists them in `ticket_balances`. If any balance is short or can't be read, the batch does not start:
+  `stopped_for` is `tickets` and `top_up` names the account and how many tickets to add. Top up, then start again. Cases that
+  do not fit in what is left of `ticket_limit` are left out with that reason (in `run_test_suite` the limit defaults to 0). During a run, Scout refuses a spending control beyond the case's
   cost. It knows one by a label such as "for 2 tickets", or by the app's patterns in `data-profiles/apps.json`. A spending
   control that matches neither is not recognised, so add its label there.
 - **Report:** the finished session has `report`, with every case passed, failed, or could not run, grouped by reason. The
@@ -684,6 +688,9 @@ field must then hold exactly that text. A selector may use `text_starts_with`, o
 `optional` skips a `TAP` whose control does not appear. `REQUIRE` (`require_text`,
 `require_absent` or `require_account`, plus `reason`) ends the run as Blocked, naming what is
 missing, so absent test data or the wrong account never reads as an app result.
+A step's `timeout_ms` is at most 30000, except `OBSERVE` (with `wait_text`) and `REQUIRE`, which may
+wait up to 600000 for work the app says takes minutes, such as generating an avatar. Use
+`OBSERVE` when the wait is part of what the case tests, so a timeout heals or fails instead of reading as Blocked.
 
 `RESTART_APP` (needs `app_restart`) force-stops and reopens the app, keeping login and data. On
 Android it and any `CLEAR_TEXT` the driver cannot finish run over the device's ADB connection;

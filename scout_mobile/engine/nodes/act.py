@@ -54,6 +54,10 @@ class FocusField(Node):
     def run(self,ctx:RunContext):
         agent=ctx.agent;same=ctx.target
         if ctx.op not in {'TYPE_TEXT','SET_VALUE'} or agent.platform=='iOS' or same.focused:return None
+        # Appium sets a field's text directly, which needs no focus. Tapping first can open tips or move the field
+        # (Twomi's Refine bubble covers the description box), so only ADB, which types into the focused field, taps.
+        from ...appium_device import AppiumAndroidDevice
+        if isinstance(agent.device,AppiumAndroidDevice):return None
         agent.device.tap(same)
         focused_screen=agent.device.observe()
         if agent.device.foreground()==CREDENTIAL_MANAGER:

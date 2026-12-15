@@ -270,5 +270,30 @@ class UniqueValueTests(unittest.TestCase):
             self.assertEqual(agent.replay_summary()['unique_value'], value)
 
 
+class FieldLimitTests(unittest.TestCase):
+    def test_a_field_that_keeps_only_its_limit_counts_as_typed(self):
+        field = parse('<node class="android.widget.EditText" text="" clickable="true" bounds="[0,0][400,100]"/>')
+        cut = parse('<node class="android.widget.EditText" text="abcde" clickable="true" bounds="[0,0][400,100]"/>')
+        with tempfile.TemporaryDirectory() as folder, patch.dict('os.environ', NO_KEY):
+            agent = make_agent(folder, [{'id': 'type', 'operation': 'TYPE_TEXT', 'selector': {'class_name': 'android.widget.EditText'}, 'text': 'abcdefgh'}],
+                               field, capabilities=('text_entry',))
+            agent.device.screens = [field, cut]
+            agent.device.calls = []
+            agent.device.last_text_entry = {'clear': 'appium', 'kept_characters': 5, 'typed_characters': 8}
+            agent.protocol.run()
+            self.assertIn(('type', '', 'abcdefgh'), agent.device.calls)
+
+    def test_a_shorter_value_without_a_recorded_limit_is_still_refused(self):
+        field = parse('<node class="android.widget.EditText" text="" clickable="true" bounds="[0,0][400,100]"/>')
+        cut = parse('<node class="android.widget.EditText" text="abcde" clickable="true" bounds="[0,0][400,100]"/>')
+        with tempfile.TemporaryDirectory() as folder, patch.dict('os.environ', NO_KEY):
+            agent = make_agent(folder, [{'id': 'type', 'operation': 'TYPE_TEXT', 'selector': {'class_name': 'android.widget.EditText'}, 'text': 'abcdefgh'}],
+                               field, capabilities=('text_entry',))
+            agent.device.screens = [field, cut]
+            agent.device.last_text_entry = {'clear': 'appium'}
+            with self.assertRaisesRegex(Exception, 'does not hold exactly'):
+                agent.protocol.run()
+
+
 if __name__ == '__main__':
     unittest.main()

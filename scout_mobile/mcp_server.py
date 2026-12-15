@@ -27,7 +27,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.utilities.types import Image
 
 from .agent import Agent, RunConfig
-from .config import ROOT, load_local_env, getenv, default_package, fixed_uat_passwords
+from .config import ROOT, load_local_env, getenv, default_package, fixed_uat_passwords, named_account
 from .dashboard_runtime import ensure_dashboard
 from .device import AndroidDevice
 from .devices import connected
@@ -1394,7 +1394,25 @@ def _check_suite(workspace_id: str, project: str, suite: str, platform: str, cas
     signed_out = {actor.key for actor in known if actor.needs.signed_out}
     return {'execution_started': False, 'database': database, **report,
             'auto_picked': [{'actor': key, 'username': pick['username'], 'confirm': pick['confirm']} for key, pick in picks.items()],
-            'logins_missing': [key for key in report['by_actor'] if key not in signed_out and not actors.login_saved(key)]}, {case['id']: case for case in cases}
+            'logins_missing': _logins_missing(report, signed_out)}, {case['id']: case for case in cases}
+
+
+def _logins_missing(report: dict[str, Any], signed_out: set[str]) -> list[str]:
+    """Actors Scout cannot sign in. A shared password counts only for accounts whose stored hash it matches, so a
+    pinned account that uses another password is listed here before a run instead of failing at the switch."""
+    assigned: dict[str, set[str]] = {}
+    for case in report.get('cases', []):
+        if case.get('actor') and case.get('account'):
+            assigned.setdefault(case['actor'], set()).add(case['account'])
+    usable = account_switch.loginnable(sorted({name for names in assigned.values() for name in names})) if fixed_uat_passwords() else set()
+    missing = []
+    for key in report['by_actor']:
+        if key in signed_out or all(named_account(key)):
+            continue
+        names = assigned.get(key)
+        if names and not names <= usable or not names and not actors.login_saved(key):
+            missing.append(key)
+    return missing
 
 
 @mcp.tool()
@@ -1410,21 +1428,23 @@ def check_before_run(workspace_id: str, project: str, suite: str, platform: Lite
 
 @mcp.tool()
 def run_suite_by_actor(workspace_id: str, project: str, suite: str, serial: str, case_ids: list[str] | None = None,
-                       dry_run: bool = True, conditions_confirmed: bool = False, max_steps: int = 40, ticket_limit: int = 0,
+                       dry_run: bool = True, conditions_confirmed: bool = False, max_steps: int = 40, ticket_limit: int | None = None,
                        default_actor: str = '', resume_session_id: str | None = None,
                        allow_consent: bool = True, allow_purchase: bool = True, allow_delete_account: bool = True, allow_transfer: bool = True, allow_store_checkout: bool = True,
                        authorizations: dict[str, Any] | None = None, replay: Literal['heal','strict'] = 'heal',
                        evidence_level: Literal['standard','minimal'] | None = None, request_id: str | None = None) -> dict[str, Any]:
-    """Run a whole Android suite unattended, switching accounts on the phone. Ask the user once, before it starts.
-    Dry-run by default: returns the plan, tickets_needed, the cases left out and why, and logins_missing. Show that, get one
-    approval for the accounts and ticket_limit, then start the whole suite with dry_run=false. Do not pick a few cases, wait
-    for saved paths, or ask again per case. It returns a session_id for get_run_progress.
+    """Run a whole Android suite unattended, switching accounts on the phone. No approval is needed to start.
+    Dry-run by default: returns the plan, tickets_needed, ticket_balances, the cases left out and why, and logins_missing.
+    Then start the whole suite with dry_run=false and report the plan. Before starting, it checks each ticket-spending
+    account's balance in the UAT database against what its cases need. If any balance is short or unreadable it does not
+    start and returns top_up: tell the user which account to top up and by how much. Do not pick a few cases, wait for
+    saved paths, or ask again per case. It returns a session_id for get_run_progress.
     Every case is attempted. One without a saved path is worked out on the screen from its steps, and its path is saved when
     it passes. A case that fails, is blocked or ends unclear is set aside and the next one starts. An unplugged phone pauses
     the batch until it is back. Unclear cases and accounts that could not be put in place get one more try at the end, except
     cases that may have spent tickets. The finished session has `report`: every case passed, failed, or could not run with
     the reason, also noted on cases that have never run. ticket_limit is the total in-app tickets the stated costs may add up
-    to; a case that states no cost may not spend any. default_actor names the account kind for cases that do not say.
+    to, by default tickets_needed; a case that states no cost may not spend any. default_actor names the account kind for cases that do not say.
     resume_session_id runs only the cases an interrupted session never reached. Twomi Android UAT only; for other apps
     use run_test_suite with keep_going=true.
     """
@@ -1432,8 +1452,12 @@ def run_suite_by_actor(workspace_id: str, project: str, suite: str, serial: str,
         if case_ids is not None:raise ValueError('Give either case_ids or resume_session_id.')
         case_ids = get_run_progress(resume_session_id).get('skipped_case_ids') or []
         if not case_ids:raise ValueError('That session is still running or left no cases to resume.')
-    if type(ticket_limit) is not int or not 0 <= ticket_limit <= 1000:raise ValueError('ticket_limit must be 0-1000.')
+    if ticket_limit is not None and (type(ticket_limit) is not int or not 0 <= ticket_limit <= 1000):raise ValueError('ticket_limit must be 0-1000.')
     report, saved = _check_suite(workspace_id, project, suite, 'Android', case_ids, default_actor)
+    if ticket_limit is None:
+        # The stated costs of the cases that can run; the balance check below decides whether the accounts can pay them.
+        ticket_limit = min(1000, sum(actors.case_conditions(saved[row['case_id']], [])['spends'] for row in report['cases']
+                                     if row['status'] != 'needs_fix' and not saved[row['case_id']].get('sandbox')))
     left_out = [{'case_id': row['case_id'], 'title': row['title'], 'why': 'No account fits. ' + row['why']} for row in report['cases'] if row['status'] == 'needs_fix']
     usable = [row for row in report['cases'] if row['status'] != 'needs_fix']
     # Grouped by account first, because the limit is used up in run order.
@@ -1448,11 +1472,16 @@ def run_suite_by_actor(workspace_id: str, project: str, suite: str, serial: str,
     summary = {'counts': report['counts'], 'database': report['database'], 'fixes': report['fixes'], 'ticket_warnings': report['ticket_warnings'], 'logins_missing': report['logins_missing'],
                'auto_picked': report['auto_picked'],
                'tickets_needed': sum(actors.case_conditions(saved[row['case_id']], [])['spends'] for row in ordered if not saved[row['case_id']].get('sandbox')), 'ticket_limit': ticket_limit,
+               'ticket_balances': report.get('ticket_balances', []),
+               'top_up': actors.short_of_tickets(report.get('ticket_balances', []), report['database']),
                'left_out': left_out,
                'confirm_on_phone': [{'title': row['title'], 'why': row['why']} for row in usable if row['status'] == 'check_on_phone'],
                'plan': [{**group, 'cases': len(group['case_ids'])} for group in plan]}
     if dry_run:
         return {'dry_run': True, 'execution_started': False, **summary}
+    if summary['top_up']:
+        # Never start a batch the accounts cannot pay for: the user tops up first.
+        return {'dry_run': False, 'execution_started': False, 'stopped_for': 'tickets', **summary}
     client = _library_dashboard()
     if not plan:
         for item in left_out:

@@ -38,7 +38,7 @@ setup     device_lease → account_role → sandbox → app_installed → lifecy
           → starting_conditions → initial_checkpoints → emulator_guard_initial
           → deterministic_execution → verification_only → compose_goal
 
-step      stop_request → time_limit → foreground → credential_prompt → app_boundary
+step      stop_request → time_limit → foreground → loading_wait → credential_prompt → app_boundary
 (loop)    → date_gate → cycle_detector → tutorial_guard
           → decide                                  ← decision agent slot
           → tutorial_gesture → authorize_gesture → record_decision → done → blocked
@@ -49,6 +49,9 @@ step      stop_request → time_limit → foreground → credential_prompt → a
 teardown  evidence_drain → lifecycle_restore → execution_evidence → sandbox_stop → device_close
           → pipeline_report → device_lease_release
 ```
+
+`loading_wait` holds the step for up to 30 s while the app shows no text and no controls (a loading overlay
+hides the whole tree), so the decision agent does not give up on a spinner.
 
 Run `scout nodes` to print the pipeline that is actually assembled, including
 installed plugins and disabled nodes.

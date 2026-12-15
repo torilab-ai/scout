@@ -220,6 +220,9 @@ class ComposeGoal(Node):
     provides=('goal','first_step')
     def run(self,ctx:RunContext):
         agent=ctx.agent;case=agent.config.test_case
-        ctx.goal=agent.redact(f"{case.get('goal','')}\nSteps:\n{case.get('steps','')}\nExpected:\n{case.get('expected','')}")
+        # Preconditions carry the case's test data (names, descriptions, story text) that typing steps need.
+        preconditions='\n'.join(line for line in str(case.get('preconditions') or '').splitlines() if not line.startswith('[generate-test-cases]')).strip()
+        given=f"\nPreconditions and test data:\n{preconditions}" if preconditions else ''
+        ctx.goal=agent.redact(f"{case.get('goal','')}{given}\nSteps:\n{case.get('steps','')}\nExpected:\n{case.get('expected','')}")
         if agent.protocol and agent.protocol.replay['mode']=='handed_off':ctx.goal+='\n'+agent.redact(handoff_notice(agent))
         ctx.first_step=max((entry['step'] for entry in agent.history),default=0)+1 if agent.execution else 1

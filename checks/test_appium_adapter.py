@@ -234,3 +234,71 @@ class AppiumAdapterTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SettlingTargetTests(unittest.TestCase):
+    def test_target_missing_while_the_screen_settles_is_found_on_a_second_look(self):
+        device = AppiumAndroidDevice('fake')
+        driver = Mock()
+        driver.page_source = XML
+        driver.get_window_size.return_value = {'width': 1080, 'height': 2340}
+        device._driver = driver
+        target = Mock()
+        target.rect = {'x': 10, 'y': 20, 'width': 100, 'height': 50}
+        driver.find_elements.side_effect = [[], [target]]
+        with patch('scout_mobile.appium_device.time.sleep'):
+            device.tap(device.observe().elements[0])
+        self.assertEqual(driver.find_elements.call_count, 2)
+
+    def test_text_field_that_moved_when_focused_is_typed_into_where_it_is_now(self):
+        before = '<hierarchy><android.widget.EditText text="" class="android.widget.EditText" bounds="[147,1403][933,1589]" enabled="true" clickable="true" focusable="true"/></hierarchy>'
+        after = before.replace('[147,1403][933,1589]', '[147,903][933,1089]').replace('focusable="true"', 'focusable="true" focused="true"')
+        device = AppiumAndroidDevice('fake')
+        driver = Mock()
+        driver.page_source = before
+        driver.get_window_size.return_value = {'width': 1080, 'height': 2340}
+        device._driver = driver
+        field = device.observe().elements[0]
+        target = Mock()
+        def find(_, query):
+            return [target] if '[147,903][933,1089]' in query else []
+        driver.find_elements.side_effect = find
+        def send(value):
+            driver.page_source = after.replace('text=""', f'text="{value}"')
+        target.send_keys.side_effect = send
+        driver.page_source = after
+        with patch('scout_mobile.appium_device.time.sleep'):
+            device.type_text(field, 'Long silver hair')
+        target.send_keys.assert_called_once_with('Long silver hair')
+
+    def test_text_in_a_field_scrolled_out_of_view_is_confirmed_by_the_field_itself(self):
+        before = '<hierarchy><android.widget.EditText text="" class="android.widget.EditText" bounds="[147,1403][933,1589]" enabled="true" clickable="true" focusable="true" focused="true"/></hierarchy>'
+        device = AppiumAndroidDevice('fake')
+        driver = Mock()
+        driver.page_source = before
+        driver.get_window_size.return_value = {'width': 1080, 'height': 2340}
+        device._driver = driver
+        field = device.observe().elements[0]
+        target = Mock()
+        driver.find_elements.return_value = [target]
+        target.send_keys.side_effect = lambda value: setattr(driver, 'page_source', '<hierarchy/>')
+        target.get_attribute.return_value = 'Long silver hair'
+        with patch('scout_mobile.appium_device.time.sleep'):
+            device.type_text(field, 'Long silver hair')
+        target.get_attribute.assert_called_with('text')
+
+    def test_text_cut_off_by_the_field_limit_is_accepted_and_recorded(self):
+        before = '<hierarchy><android.widget.EditText text="" class="android.widget.EditText" bounds="[147,1403][933,1589]" enabled="true" clickable="true" focusable="true" focused="true"/></hierarchy>'
+        device = AppiumAndroidDevice('fake')
+        driver = Mock()
+        driver.page_source = before
+        driver.get_window_size.return_value = {'width': 1080, 'height': 2340}
+        device._driver = driver
+        field = device.observe().elements[0]
+        target = Mock()
+        driver.find_elements.return_value = [target]
+        typed = 'abcdefghijklmnopqrstuvwxyz' * 13
+        target.send_keys.side_effect = lambda value: setattr(driver, 'page_source', before.replace('text=""', f'text="{value[:300]}"'))
+        with patch('scout_mobile.appium_device.time.sleep'):
+            device.type_text(field, typed)
+        self.assertEqual((device.last_text_entry['kept_characters'], device.last_text_entry['typed_characters']), (300, len(typed)))

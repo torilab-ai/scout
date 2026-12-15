@@ -14,7 +14,7 @@ from typing import Any
 from . import uat_accounts
 from .config import fixed_uat_passwords, named_account
 from .device import DeviceError
-from .driver import DriverError, DriverSession
+from .driver import DENY_LABEL, PERMISSION_CONTROLLERS, DriverError, DriverSession
 from .safety import SWIPE_INSTRUCTION
 
 SUPPORTED = {'com.torilab.twomi.uat'}
@@ -72,13 +72,42 @@ class Switcher:
     def on_account(self, data: dict[str, Any]) -> bool:
         return self.signed_out(data) or (self.ref(data, 'Switch') is not None and self.ref(data, 'More options') is not None)
 
+    @staticmethod
+    def permission_deny(data: dict[str, Any]) -> str | None:
+        """The deny button of an Android permission dialog left open by the last case, if one is in front."""
+        if data.get('foreground') not in PERMISSION_CONTROLLERS:
+            return None
+        found = [item['ref'] for item in data['elements'] if DENY_LABEL.fullmatch(str(item.get('label') or '').strip()) and 'TAP' in item['actions']]
+        return found[0] if len(found) == 1 else None
+
+    def elsewhere(self, data: dict[str, Any]) -> bool:
+        """Another app is in front: a photo picker, a system update prompt or a browser a case left open."""
+        package = getattr(self.session, 'package', '')
+        foreground = data.get('foreground') or ''
+        return bool(package and foreground and foreground != package and foreground not in PERMISSION_CONTROLLERS)
+
     def open_account(self) -> dict[str, Any]:
-        """Reach the Account tab, closing at most a few sheets or promotions on the way."""
-        for _ in range(6):
-            data = self.until(lambda item: self.on_account(item) or any(self.ref(item, label) for label in ('Account', 'Close', 'Close sheet')),
+        """Reach the Account tab, closing at most a few sheets, promotions, permission dialogs or other apps on the way."""
+        backs = 0
+        for _ in range(8):
+            data = self.until(lambda item: self.on_account(item) or self.permission_deny(item) is not None or self.elsewhere(item)
+                              or any(self.ref(item, label) for label in ('Account', 'Close', 'Close sheet')),
                               15, 'The app did not show its Account tab.')
             if self.on_account(data):
                 return data
+            # A case can leave a system permission dialog (microphone, photos) over the app. Denying grants nothing.
+            if (deny := self.permission_deny(data)) is not None:
+                self.session.tap(deny)
+                continue
+            # Back closes a picker or prompt without choosing anything in it; relaunch the app if Back does not get there.
+            if self.elsewhere(data):
+                backs += 1
+                if backs <= 3:
+                    self.session.back()
+                else:
+                    self.session.device.launch(self.session.package)
+                    self.session.device.wait_for_content(20)
+                continue
             # The feed's "swipe up" tip covers the tabs until it is followed.
             if SWIPE_INSTRUCTION.search(data['text']) and not any(self.ref(data, label) for label in ('Close', 'Close sheet')):
                 self.session.swipe('up')

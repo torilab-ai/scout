@@ -133,6 +133,29 @@ def spend_labels(package: str, path: Path | None = None) -> list[str]:
     return patterns
 
 
+def ticket_balances(spending: dict[str, int], facts: dict[str, dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Each account that spends tickets, with its balance (None when the database could not say) and what its cases need."""
+    rows = []
+    for name, needed in spending.items():
+        if needed <= 0:
+            continue
+        balance = facts[name].get('tickets') if facts and name in facts else None
+        rows.append({'account': name, 'tickets': balance, 'needed': needed, 'enough': balance is not None and balance >= needed})
+    return rows
+
+
+def short_of_tickets(balances: list[dict[str, Any]], database: str) -> list[str]:
+    """Why a batch must not start: an account with too few tickets, or one whose balance could not be read."""
+    reasons = []
+    for row in balances:
+        if row['tickets'] is None:
+            reasons.append(f"Could not read the ticket balance of {row['account']}, whose cases need about {row['needed']}. {database}".strip())
+        elif not row['enough']:
+            reasons.append(f"{row['account']} has {row['tickets']} tickets, but its cases need about {row['needed']}. "
+                           f"Top it up with at least {row['needed'] - row['tickets']} more, then start the batch again.")
+    return reasons
+
+
 def over_limit(cases: list[dict[str, Any]], limit: int) -> dict[str, str]:
     """Cases, in run order, whose stated ticket cost does not fit in what is left of the approved limit."""
     left, refused = limit, {}
@@ -335,8 +358,9 @@ def check_cases(cases: list[dict[str, Any]], actors: list[Actor], chosen: dict[s
             row['conditions'] = {key: value for key, value in extra.items() if value or (key == 'max_tickets' and value is not None)}
         rows.append(row)
     spending: dict[str, int] = {}
+    fixtures = {case['id'] for case in cases if case.get('sandbox')}  # Sandbox cases run on fixtures and spend nothing real.
     for row in rows:
-        if row['account'] and row['status'] != 'needs_fix':
+        if row['account'] and row['status'] != 'needs_fix' and row['case_id'] not in fixtures:
             spending[row['account']] = spending.get(row['account'], 0) + row['conditions'].get('spends', 0)
     order = {actor.key: index for index, actor in enumerate(actors)}
     rows.sort(key=lambda row: (order.get(row['actor'], len(order)), row['title'], row['case_id']))
@@ -350,6 +374,8 @@ def check_cases(cases: list[dict[str, Any]], actors: list[Actor], chosen: dict[s
         'fixes': [{'actor': actor, 'problem': why, 'cases': len(titles), 'titles': titles} for (actor, why), titles in sorted(fixes.items(), key=lambda item: -len(item[1]))],
         'ticket_warnings': [f'{name} has {facts[name]["tickets"]} tickets, but these cases spend about {total}. Add tickets or a spare account.'
                             for name, total in spending.items() if facts and name in facts and total > facts[name]['tickets']],
+        # Per account that spends tickets: its balance in the database (None when unread) against what its cases state.
+        'ticket_balances': ticket_balances(spending, facts),
         # In actor order, so the tester changes account as rarely as possible.
         'runnable_case_ids': [row['case_id'] for row in rows if row['status'] != 'needs_fix'],
         'cases': rows,

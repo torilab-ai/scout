@@ -6,6 +6,7 @@ import os
 import threading
 import time
 from .agent import Agent, RunConfig
+from .device import INPUT_LIMIT
 from .evidence import inventory as evidence_inventory
 from .config import ROOT,getenv
 from .devices import connected
@@ -41,8 +42,8 @@ def respond(job_id: str, text: str | None, stop: bool = False) -> None:
         if stop:
             job['_stop'].set()
         else:
-            if job['status'] != 'awaiting_input' or not isinstance(text, str) or not text.strip() or len(text) > 200:
-                raise ValueError('Enter 1–200 characters for a run waiting for text.')
+            if job['status'] != 'awaiting_input' or not isinstance(text, str) or not text.strip() or len(text) > INPUT_LIMIT:
+                raise ValueError(f'Enter 1–{INPUT_LIMIT} characters for a run waiting for text.')
             job['_text'] = text
             job['status'] = 'running'
         job['_wake'].set()

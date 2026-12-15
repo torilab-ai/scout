@@ -379,7 +379,10 @@ class Protocol:
             else:
                 # Device adapters compare trimmed values, so confirm whitespace the case depends on from the raw hierarchy.
                 fresh,_=self.observe()
-                if not any(text_input_class(node.get('class','')) and node.get('text','')==action['text'] for node in ET.fromstring(fresh.xml).iter()):
+                kept=(record['text_entry'] or {}).get('kept_characters') if isinstance(record.get('text_entry'),dict) else None
+                # A field with a length limit keeps only the start of a longer value; that is the field working.
+                wanted=action['text'][:kept] if kept else action['text']
+                if not any(text_input_class(node.get('class','')) and node.get('text','')==wanted for node in ET.fromstring(fresh.xml).iter()):
                     raise ObservationIncomplete('The text field does not hold exactly the requested text.')
         elif op=='CLEAR_TEXT':
             record['transport']=a.device.clear_text(element)

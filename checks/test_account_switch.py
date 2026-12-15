@@ -17,13 +17,16 @@ TABS = ['Home', 'Buddies', 'Create', 'Inbox']
 class FakeApp:
     """Stands in for a driver session: the same snapshot shape, and only the taps the real screens offer."""
 
-    def __init__(self, logins, current=None, password_ok=True, known_email=True, promo=False, tip=False):
+    def __init__(self, logins, current=None, password_ok=True, known_email=True, promo=False, tip=False, permission=False, picker=False, stuck=False):
         # logins: {email: [(name, username), ...]}; current: (email, username) or None when signed out.
         self.logins, self.current, self.password_ok, self.known_email = logins, current, password_ok, known_email
         self.scrolled = 0
-        self.page, self.typed, self.taps, self.email = 'promo' if promo else 'tip' if tip else 'home', [], [], 'qa'
+        self.package, self.stuck, self.backs, self.launches = PACKAGE, stuck, 0, 0
+        self.page, self.typed, self.taps, self.email = 'picker' if picker else 'permission' if permission else 'promo' if promo else 'tip' if tip else 'home', [], [], 'qa'
 
     def view(self):
+        if self.page == 'picker':return 'Select a photo · Recent · Downloads', ['Recent', 'Downloads']
+        if self.page == 'permission':return 'Allow Twomi DEV to record audio? · While using the app · Only this time · Don\u2019t allow', ['While using the app', 'Only this time', 'Don\u2019t allow']
         if self.page == 'promo':return 'Winter Memories', ['Close']
         if self.page == 'tip':return 'Swipe up to see more · Live TV show', ['Account']
         if self.page == 'home':return 'Short videos · Live TV show', ['Account']
@@ -44,13 +47,25 @@ class FakeApp:
 
     def snapshot(self):
         text, labels = self.view()
-        return {'text': text, 'fingerprint': text, 'elements': [
+        return {'text': text, 'fingerprint': text, 'foreground': 'com.android.permissioncontroller' if self.page == 'permission' else 'com.google.android.documentsui' if self.page == 'picker' else PACKAGE, 'elements': [
             {'ref': label, 'role': 'textbox', 'actions': ['TYPE_TEXT']} if label == '#' else {'ref': label, 'label': label, 'role': 'control', 'actions': ['TAP']} for label in labels]}
 
     def swipe(self, direction, text=None):
         if self.page == 'list' and text in self.view()[1]:self.scrolled = min(self.scrolled + 2, max(0, len(self.logins[self.current[0]]) - 4))
         if self.page == 'settings':self.page = 'settings_end'
         if self.page == 'tip':self.page = 'home'
+
+    def back(self):
+        self.backs += 1
+        if self.page == 'picker' and not self.stuck:self.page = 'home'
+
+    @property
+    def device(self):
+        app = self
+        class Device:
+            def launch(self, package):app.launches += 1;app.page = 'home'
+            def wait_for_content(self, seconds):pass
+        return Device()
 
     def type(self, ref, credential):
         self.typed.append(credential)
@@ -64,7 +79,7 @@ class FakeApp:
         elif self.page == 'email' and label == 'Next':self.page = 'password' if self.known_email else 'code'
         elif self.page == 'password' and label == 'Login':
             if self.password_ok:self.current, self.page = (self.email, self.logins[self.email][0][1]), 'home'
-        else:self.page = {'Close': 'home', 'Close sheet': 'account', 'Account': 'account', 'Switch': 'list', 'More options': 'menu',
+        else:self.page = {'Don\u2019t allow': 'home', 'Close': 'home', 'Close sheet': 'account', 'Account': 'account', 'Switch': 'list', 'More options': 'menu',
                           'User Settings': 'settings', 'Log out': 'confirm', 'Login': 'email'}[label]
 
 
@@ -92,6 +107,21 @@ class SwitcherTest(unittest.TestCase):
         logins = {'qa': [(f'Name{n}', f'qa_{n}') for n in range(9)]}
         app = FakeApp(logins, ('qa', 'qa_0'))
         self.assertEqual(Switcher(app, False).ensure('qa_8'), 'picked in the Switch list')
+
+    def test_permission_dialog_left_by_a_case_is_denied(self):
+        app = self.app(('qa', 'qa_dog'), permission=True)
+        self.assertEqual(Switcher(app, False).ensure('qa_dog'), 'already signed in')
+        self.assertEqual(app.taps, ['Don\u2019t allow', 'Account'])  # never one of the grant buttons
+
+    def test_photo_picker_left_by_a_case_is_closed_with_back(self):
+        app = self.app(('qa', 'qa_dog'), picker=True)
+        self.assertEqual(Switcher(app, False).ensure('qa_dog'), 'already signed in')
+        self.assertEqual((app.backs, app.launches, app.taps), (1, 0, ['Account']))  # nothing chosen in the picker
+
+    def test_app_is_relaunched_when_back_does_not_leave_another_app(self):
+        app = self.app(('qa', 'qa_dog'), picker=True, stuck=True)
+        self.assertEqual(Switcher(app, False).ensure('qa_dog'), 'already signed in')
+        self.assertEqual((app.backs, app.launches), (3, 1))
 
     def test_swipe_up_tip_is_followed_before_tapping(self):
         self.assertEqual(Switcher(self.app(('qa', 'qa_dog'), tip=True), False).ensure('qa_dog'), 'already signed in')
@@ -267,7 +297,34 @@ class ToolTest(unittest.TestCase):
         bridge.assert_not_called()
         self.assertEqual([(g['actor'], g['username'], g['case_ids']) for g in result['plan']], [('creator', 'main', ['a', 'c']), ('creator', 'spare', ['b']), ('guest', None, ['d'])])
         self.assertEqual((result['tickets_needed'], [item['case_id'] for item in result['left_out']]), (2, ['e']))
-        self.assertEqual([item['case_id'] for item in self.call()[0]['left_out']], ['e', 'c'])  # No tickets are approved by default.
+        self.assertEqual([item['case_id'] for item in self.call(ticket_limit=0)[0]['left_out']], ['e', 'c'])
+        self.assertEqual((self.call()[0]['ticket_limit'], [item['case_id'] for item in self.call()[0]['left_out']]), (2, ['e']))  # The limit defaults to what the cases need.
+
+    def balanced(self, balances, database=''):
+        report, saved = self.report()
+        return ({**report, 'ticket_balances': balances, 'database': database}, saved)
+
+    def start(self, balances, database=''):
+        with patch.object(mcp_server, '_check_suite', return_value=self.balanced(balances, database)), patch.object(mcp_server, '_library_dashboard', return_value=Mock(url='u')), \
+                patch.object(mcp_server, '_bridge_request', return_value={'session_id': 's'}) as bridge:
+            return mcp_server.run_suite_by_actor('w', 'P', 'S', 'phone', dry_run=False, conditions_confirmed=True), bridge
+
+    def test_a_batch_the_accounts_can_pay_for_starts_without_asking(self):
+        result, bridge = self.start([{'account': 'main', 'tickets': 5, 'needed': 2, 'enough': True}])
+        bridge.assert_called_once()
+        self.assertEqual((result['top_up'], bridge.call_args.args[1]['ticket_limit']), ([], 2))
+
+    def test_a_short_balance_stops_the_batch_and_says_how_much_to_add(self):
+        result, bridge = self.start([{'account': 'main', 'tickets': 1, 'needed': 2, 'enough': False}])
+        bridge.assert_not_called()
+        self.assertEqual((result['execution_started'], result['stopped_for']), (False, 'tickets'))
+        self.assertIn('main has 1 tickets', result['top_up'][0])
+        self.assertIn('at least 1 more', result['top_up'][0])
+
+    def test_an_unreadable_balance_also_stops_the_batch(self):
+        result, bridge = self.start([{'account': 'main', 'tickets': None, 'needed': 2, 'enough': False}], 'The database is not set.')
+        bridge.assert_not_called()
+        self.assertIn('Could not read the ticket balance of main', result['top_up'][0])
 
     def test_start_uses_the_path_old_bridges_refuse(self):
         _, bridge = self.call(dry_run=False, conditions_confirmed=True, ticket_limit=2)

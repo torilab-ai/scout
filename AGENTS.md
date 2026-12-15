@@ -190,12 +190,15 @@ mobile testing workflow for this repository.
 - When asked to run a suite or ticket, run all of its cases. Never hand-pick a few, and never leave a case out because it
   has no saved path, was not explored, or failed before. Use `run_suite_by_actor` for Twomi Android UAT, and
   `run_test_suite` with `keep_going=true` for other apps and platforms.
-- Ask once, before the start: show the dry run's plan, `fixes`, `tickets_needed` and `left_out`, and get one approval for the
-  accounts and the `ticket_limit`. It may sign the phone out. If the user already gave both, start without asking.
-- After that, do not stop or ask for a go-ahead until the batch ends. Do not fix cases one at a time while it runs. Ask
-  mid-run only to go over the approved tickets, use a new account, or do something irreversible that was not approved.
+- Do not ask for approval of the accounts or the ticket limit. Run the dry run, then start straight away and report the
+  plan, `fixes` and `left_out` in the same message. `run_suite_by_actor` sets `ticket_limit` to `tickets_needed` and checks
+  each paying account's balance in the UAT database itself. If it returns `stopped_for: tickets`, nothing started: give the
+  user its `top_up` lines (account, balance, tickets needed) and ask them to top up. The batch may sign the phone out.
+- After the start, do not stop or ask for a go-ahead until the batch ends. Do not fix cases one at a time while it runs.
+  Ask mid-run only when an account runs out of tickets, to use an account the dry run did not pick, or to do something
+  irreversible that is not part of the suite.
 - The batch sets a problem case aside and goes on, waits for an unplugged phone, and tries unclear cases once more. If it was
-  interrupted, continue with `resume_session_id` and the tickets still left of the approved limit.
+  interrupted, continue with `resume_session_id` and the tickets still left of the limit.
 - Report from the session's `report`: passed, failed, and could not run grouped by reason. Every case needs one of these
   endings. Report accounts, data and tickets as setup problems, not app bugs.
 - Then fix shared causes, not single cases, and rerun only the affected cases with `case_ids`, once. Give the user what is left

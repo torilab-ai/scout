@@ -29,7 +29,7 @@ from typing import Any, Callable
 from .agent import Agent, RunConfig
 from .checkpoints import CONTROL_STATES, STATES_TEXT, control_state
 from .config import ROOT, named_account
-from .device import TOUCH_MARGIN, DeviceError, Element, Screen, TargetCovered, clear_press_point, point_element, scroll_areas, text_rects
+from .device import INPUT_LIMIT, TOUCH_MARGIN, DeviceError, Element, Screen, TargetCovered, clear_press_point, point_element, scroll_areas, text_rects
 from .execution_runtime import ExecutionBlocked, check_text_entry
 from .model import is_credential_field
 from .safety import (CONSENT_GATE, CONSENT_WORD, CREDENTIAL_MANAGER, GUARD_TEXT, PRIVATE_CODE_FIELD, SWIPE_INSTRUCTION,
@@ -728,8 +728,8 @@ class DriverSession(WebSessionMixin):
             raise DriverError('INVALID_ARGS', 'Pass exactly one of text or credential.', retry='never')
         if credential is not None and credential not in {'email', 'password'}:
             raise DriverError('INVALID_ARGS', 'credential must be email or password.', retry='never')
-        if text is not None and (not text.strip() or len(text) > 200):
-            raise DriverError('INVALID_ARGS', 'text must be 1–200 characters.', retry='never')
+        if text is not None and (not text.strip() or len(text) > INPUT_LIMIT):
+            raise DriverError('INVALID_ARGS', f'text must be 1–{INPUT_LIMIT} characters.', retry='never')
         screen, foreground = self._begin(ref)
         element, _ = self.resolve(ref, screen, foreground)
         if 'TYPE_TEXT' not in element.operations:
