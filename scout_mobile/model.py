@@ -76,13 +76,15 @@ def decision_options(elements:list[Element],page_text:str,goal:str,history:list[
     # Allow one wait after an action visibly changed the prior screen so Jev can observe
     # the result instead of declaring the app blocked during a network transition.
     post_action_blank=not elements and not page_text.strip() and previous.get('operation') in {'TAP','TYPE_TEXT'} and previous.get('page_changed') is True
+    # Back on the screen the app opened on leaves the app, so offer it only after an action changed the screen.
+    can_go_back=platform!='iOS' and any(entry.get('page_changed') for entry in history)
     if tutorial_visible:
         # This first-run overlay covers the feed controls. Keep Jev's decision loop,
         # but constrain it to the gesture the tutorial itself requests.
         operations={'SWIPE_UP':'Follow the visible instruction by swiping upward through the relevant content area; then verify the instruction is gone.'}
     else:
         operations.update({op:description for op,description in CONTROLS.items()
-                           if (op!='BACK' or platform!='iOS')
+                           if (op!='BACK' or can_go_back)
                            and (op!='WAIT' or loading or post_action_blank)
                            and (op!='BLOCKED' or platform=='iOS' or not any(targets.values()))})
     questions={'operation':{'type':'choice','criteria':operations,'instructions':{'goal':goal,'rules':POLICY}}}

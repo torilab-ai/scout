@@ -9,6 +9,8 @@ RISKY=re.compile(r'\b(?:pay|purchase|buy|transfer|delete account|subscribe|withd
 # turns them off; use a disposable account when a run may delete it or move its balance.
 PURCHASE=re.compile(r'\b(?:pay|purchase|buy|subscribe)\b',re.I)
 DELETE_ACCOUNT=re.compile(r'\bdelete (?:my |your |this )?account\b',re.I)
+SPEND_PRICE=re.compile(r'\bfor (\d+) (?:tickets?|credits?|coins?)\b',re.I)
+TRAILING_PRICE=re.compile(r'(?:·|,|\s)\s*(\d+)(?:\s*(?:tickets?|credits?|coins?))?\s*$',re.I)
 MONEY_OUT=re.compile(r'\b(?:transfer|withdraw)\b',re.I)
 # The store's own payment sheet (App Store, Google Play) may be confirmed when allow_store_checkout is on (the default)
 # and the sheet shows a test payment: Apple's sandbox marker or a Google Play license tester's test card. A sheet
@@ -40,6 +42,20 @@ def money_refusal(label:str,allow_purchase:bool,allow_delete_account:bool=True,a
         return 'Account deletion is refused for this run (allow_delete_account=false)'
     if PURCHASE.search(label) and not allow_purchase:return 'Purchase controls are refused for this run (allow_purchase=false)'
     return ''
+def ticket_price(label:str,patterns:tuple)->int|None:
+    """Tickets a control spends: 0 when none, None when it spends but shows no price."""
+    if price:=SPEND_PRICE.search(label):return int(price[1])
+    if not any(re.search(pattern,label,re.I) for pattern in patterns):return 0
+    return int(price[1]) if (price:=TRAILING_PRICE.search(label)) else None
+
+def spend_refusal(label:str,history:list,patterns:tuple,limit:int|None)->str:
+    """Why a control that spends in-app tickets is refused, or ''. limit is how many tickets this case may spend."""
+    if limit is None or (price:=ticket_price(label,patterns))==0:return ''
+    taps=[str(entry.get('label') or '') for entry in history if entry.get('operation') in {'TAP','LONG_PRESS','TAP_BURST'} and not any(entry.get(key) for key in ('stale','note','error','skipped'))]
+    # A control without a price may cost the whole amount, so nothing else may be spent before or after it.
+    used=sum(limit if (cost:=ticket_price(value,patterns)) is None else cost for value in taps)
+    left=limit-used
+    return '' if left>0 and (price is None and not used or price is not None and price<=left) else f'It spends tickets, and this case is approved for {limit} (ticket limit)'
 CONSENT_GATE=re.compile(r'\b(?:user agreement|terms of (?:use|service)|privacy policy|consent|personal data processing)\b',re.I)
 # Joined as "and", "&" or "+": "Agree & continue" accepted Twomi's terms when only "and" was recognized.
 CONSENT_ACTION=re.compile(r'^\s*(?:i\s+agree|agree(?:\s*(?:and|&|\+)\s*continue)?|accept(?:\s+all)?(?:\s*(?:and|&|\+)\s*continue)?|continue\s*(?:and|&|\+)\s*accept|allow|authorize|consent|grant|start|continue|confirm|submit|yes)\s*$',re.I)

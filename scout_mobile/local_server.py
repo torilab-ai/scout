@@ -179,7 +179,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = urlsplit(self.path).path
         session_match=re.fullmatch(r'/library-sessions/([A-Za-z0-9_-]{1,80})/(input|stop)',path)
-        if path=='/library-sessions' or session_match:
+        if path in {'/library-sessions','/batch-sessions'} or session_match:
             try:
                 length=self.headers.get('Content-Length','')
                 if not length.isdigit() or int(length)>MAX_BODY:
@@ -187,6 +187,8 @@ class Handler(BaseHTTPRequestHandler):
                 packet=json.loads(self.rfile.read(int(length)))
                 if not isinstance(packet,dict):raise ValueError('Expected a JSON object.')
                 from .library_sessions import SESSIONS
+                # Batches have their own path, so an outdated bridge refuses them instead of ignoring the accounts or the ticket limit.
+                if (path=='/batch-sessions')!=bool(packet.get('actor_plan') or packet.get('keep_going')) and not session_match:raise ValueError('Batch runs and only batch runs use /batch-sessions.')
                 value=SESSIONS.start(packet,run_lock) if not session_match else SESSIONS.respond(session_match.group(1),packet.get('text'),session_match.group(2)=='stop')
                 self._json(202,value)
             except (ValueError,OSError,KeyError,TypeError) as exc:

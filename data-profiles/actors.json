@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "actors": [
+    {
+      "key": "creator",
+      "name": "Creator",
+      "description": "Signed in, with at least one avatar and some tickets. Cases add their own conditions, such as 5 tickets or a Chibi avatar.",
+      "phrases": ["avatar", "avatars", "credits", "credit balance", "signed in", "logged in", "step 1", "step 2", "step 3", "previews", "tell her more", "story sheet", "story card", "the story", "relationship", "customize info", "from photos", "cropped a photo", "real photo", "photo path", "picked chibi", "picked anime", "picked animal"],
+      "priority": 10,
+      "used_up": "Creating an avatar spends tickets.",
+      "needs": {"min_avatars": 1, "min_tickets": 1}
+    },
+    {
+      "key": "newcomer",
+      "name": "Newcomer",
+      "description": "Signed in, with no avatar yet.",
+      "phrases": ["avatarless", "no avatar yet", "has no avatar", "new user"],
+      "priority": 20,
+      "used_up": "Finishing a creation gives the account an avatar, so keep spares.",
+      "needs": {"empty_account": true, "phone_check": "Confirm on the phone that the selected account has no avatar."}
+    },
+    {
+      "key": "old_timer",
+      "name": "Old-timer",
+      "description": "Signed in, with an avatar made before styles existed that still has its old free text.",
+      "phrases": ["old avatar", "before styles", "free text", "free-text"],
+      "priority": 30,
+      "used_up": "Saving new values may replace the old text for good.",
+      "needs": {"min_avatars_without_style": 1, "phone_check": "Confirm on the phone that the old avatar still has its old text."}
+    },
+    {
+      "key": "switcher",
+      "name": "Switcher",
+      "description": "One login with two accounts to switch between: one with an avatar, one without.",
+      "phrases": ["account b", "two accounts", "2 accounts", "each entry", "another account"],
+      "priority": 40,
+      "used_up": "The second account stops fitting once it gets an avatar.",
+      "needs": {"min_avatars": 1, "min_empty_accounts": 1, "phone_check": "Confirm on the phone that the second account has no avatar."}
+    },
+    {
+      "key": "guest",
+      "name": "Guest",
+      "description": "Signed out.",
+      "phrases": ["guest", "signed out", "logged out"],
+      "priority": 50,
+      "needs": {"signed_out": true}
+    }
+  ]
+}

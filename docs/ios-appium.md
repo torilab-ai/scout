@@ -20,8 +20,9 @@ Restart a running Appium server after installing a new driver. Scout starts the
 project's installed server automatically when its default local port is free.
 No drivers are installed automatically during a run.
 
-For a physical device: pair/trust the Mac, enable Developer Mode, unlock it, and
-configure WebDriverAgent signing in `.env`:
+For a physical device: pair/trust the Mac, enable Developer Mode, unlock it, follow
+[Sign WebDriverAgent](#sign-webdriveragent-physical-iphone-only) once per Mac, and
+configure signing in `.env`:
 
 - `SCOUT_IOS_TEAM_ID`: your Apple development team ID.
 - `SCOUT_IOS_SIGNING_ID`: usually `Apple Development`.
@@ -39,6 +40,55 @@ Refer to the [XCUITest real-device configuration documentation](https://appium.g
 Boot a simulator yourself if using one. Discovery includes paired connected
 physical iOS devices and booted, available iOS simulators; it does not boot or
 reset devices automatically. Install the target app using your existing process.
+
+### Sign WebDriverAgent (physical iPhone only)
+
+Simulators need no signing; skip this section if you only use one. On a real iPhone,
+Apple requires a signature on WebDriverAgent, the helper app Appium uses to control
+the phone. Scout passes your `.env` signing values to Appium but does not create the
+provisioning profile, so build WebDriverAgent once in Xcode.
+
+**Apple team admin**
+
+1. In [App Store Connect](https://appstoreconnect.apple.com), open **Users and Access**
+   and invite the tester's Apple ID as a **Developer** with access to **Certificates,
+   Identifiers & Profiles**. This needs an organization account; users invited to an
+   individual account get no signing access.
+2. Register the iPhone's UDID in the [developer portal](https://developer.apple.com/account)
+   under **Devices**. Xcode shows it as "Identifier" in **Window → Devices and Simulators**.
+3. Send the tester the 10-character **Team ID** from **Membership details**.
+
+**Tester, once per Mac**
+
+1. Accept the email invitation.
+2. In Xcode, open **Settings → Accounts** (**Apple Accounts** in newer versions), click
+   **+** and sign in. The company team should appear.
+3. After `scripts/setup.sh --ios`, open the project from the repository root:
+
+   ```sh
+   open tooling/appium/.appium/node_modules/appium-xcuitest-driver/node_modules/appium-webdriveragent/WebDriverAgent.xcodeproj
+   ```
+
+4. Select the **WebDriverAgentRunner** target, then **Signing & Capabilities**. Turn on
+   **Automatically manage signing** and choose the team.
+5. In **Build Settings**, change **Product Bundle Identifier** to a unique ID, such as
+   `com.yourcompany.WebDriverAgentRunner`.
+6. Choose the **WebDriverAgentRunner** scheme and the connected iPhone, then press
+   **Cmd+U**. If macOS asks for keychain access, enter the Mac password and click
+   **Always Allow**.
+7. Set `SCOUT_IOS_TEAM_ID`, `SCOUT_IOS_SIGNING_ID=Apple Development` and
+   `SCOUT_IOS_WDA_BUNDLE_ID` (the ID from step 5) in `.env`, then reload the MCP server.
+
+| Problem | Fix |
+| --- | --- |
+| The team isn't listed in Xcode | Accept the invitation, and sign in with the invited Apple ID |
+| "No profiles found" or device not registered | Have the admin register the UDID, then repeat step 6 |
+| Bundle identifier cannot be registered | Use a different unique ID in both Xcode and `.env` |
+| "Untrusted Developer" on the iPhone | **Settings → General → VPN & Device Management** → trust the developer |
+
+**Without team access:** sign in to Xcode with a free Apple ID and choose **Personal
+Team**. The app under test need not be signed by the same team, but must already be
+installed. The free signature expires after 7 days; repeat step 6 when it does.
 
 ## Running
 

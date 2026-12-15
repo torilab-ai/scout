@@ -633,6 +633,18 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(redefined['error']['code'], 'INVALID_ARGS')
         self.assertEqual(self.result_of(session)[1]['status'], 'Passed')
 
+    def test_absent_control_needs_context_and_is_drafted_as_final(self):
+        reply, fake = self.start(screen(button('Back'), text='Ask anything'))
+        session = reply['data']['session_id']
+        check = lambda *context: driver.call(session, 'check', 'check', 'no_heart', 'control_state', 'Emotions', 'absent', True, *context)
+        self.assertEqual(check()['error']['code'], 'INVALID_ARGS')
+        self.assertEqual(check('Another screen')['data']['verdict'], 'not_observable')
+        driver.call(session, 'check', 'check', 'heart', 'control_state', 'Emotions', 'absent', True, 'Ask anything')
+        fake.current = screen(button('Emotions, NEW'), text='Ask anything')
+        shown = driver.call(session, 'check', 'check', 'heart', 'control_state', 'Emotions', 'absent', True, 'Ask anything')['data']
+        self.assertEqual((shown['verdict'], shown['attempts']), ('violated', 2))
+        self.assertEqual({item['scope'] for item in driver._SESSIONS[session].typed_path()['checkpoints']}, {'final'})
+
     def test_check_polls_until_the_condition_holds(self):
         frames = iter([screen(button('Home'), text='Loading')] * 2 + [screen(button('Home'), text='Welcome back')] * 10)
         reply, fake = self.start(screen(button('Home'), text='Loading'))

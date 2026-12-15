@@ -142,7 +142,7 @@ def check_text_entry(agent,element,text):
 
 
 def check_action(agent,operation,element,screen,purchase=False):
-    from .safety import money_refusal
+    from .safety import money_refusal,spend_refusal
     label=element.label if element else ''
     if element and (element.password or (element.role=='textbox' and operation not in {'TYPE_TEXT','CLEAR_TEXT','SUBMIT'})):
         raise ExecutionBlocked('Typed actions cannot enter credentials or arbitrary text.')
@@ -151,6 +151,10 @@ def check_action(agent,operation,element,screen,purchase=False):
     reason=money_refusal(label,agent.config.allow_purchase or purchase,agent.config.allow_delete_account,agent.config.allow_transfer) if element else ''
     if reason:
         raise ExecutionBlocked(f'Consequential control remains blocked ({reason}): '+agent.redact(label))
+    reason=spend_refusal(label,agent.history,agent.config.spend_labels,agent.config.spend_limit) if operation in {'TAP','TAP_BURST'} else ''
+    if reason:
+        blocked=ExecutionBlocked(f'Consequential control remains blocked ({reason}): '+agent.redact(label));blocked.code='spend_not_approved'
+        raise blocked
     if operation=='TAP_BURST' and (agent.consent_confirmation_required(label,screen.text) or agent.boundary.current!=agent.config.package):
         raise ExecutionBlocked('Burst is not allowed for consent or external controls.')
     agent.boundary.authorize(operation,element)

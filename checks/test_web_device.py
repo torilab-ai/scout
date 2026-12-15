@@ -123,3 +123,30 @@ class WebActionGuardTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class WebDraftTests(unittest.TestCase):
+    """Synthetic: a Web session's draft and change list, with no browser."""
+
+    def test_text_box_draft_uses_role_and_label(self):
+        from scout_mobile.execution_contract import Execution
+        from scout_mobile.skill_import import draft_path
+        trace = [{'step': 0, 'operation': 'OBSERVE', 'screen': {'text': 'Search'}},
+                 {'step': 1, 'operation': 'TYPE_TEXT', 'label': 'Search', 'class_name': 'combobox', 'foreground': 'www.youtube.com',
+                  'screen': {'text': 'Search · claude code'}}]
+        draft = draft_path(trace, 'youtube.com', ['claude code'])['execution']
+        self.assertEqual(draft['actions'][0]['selector'], {'class_name': 'combobox', 'text': 'Search'})
+        Execution.model_validate(draft)
+
+    def test_session_draft_counts_www_as_the_site_and_flags_web_only_steps(self):
+        from types import SimpleNamespace
+        from scout_mobile.driver import DriverSession
+        session = DriverSession.__new__(DriverSession)
+        session.platform, session.package, session.checks, session.typed_texts = 'Web', 'youtube.com', {}, ['claude code']
+        session.agent = SimpleNamespace(history=[
+            {'step': 1, 'operation': 'TYPE_TEXT', 'label': 'Search', 'class_name': 'combobox', 'foreground': 'www.youtube.com', 'screen': {'text': 'Search'}},
+            {'step': 2, 'operation': 'WEB_PRESS_KEY', 'foreground': 'www.youtube.com'}])
+        draft = session.typed_path()
+        self.assertFalse([line for line in draft['review'] if 'external_flows' in line])
+        self.assertEqual(len(draft['unsupported']), 1)
+        self.assertIn('web_press_key', draft['unsupported'][0])

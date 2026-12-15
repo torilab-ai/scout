@@ -3,11 +3,12 @@ from __future__ import annotations
 import copy
 import re
 import time
-from ...safety import (CREDENTIAL_MANAGER, DATE_OF_BIRTH_GATE, GUARD_TEXT, STORE_PACKAGE, SWIPE_INSTRUCTION, known_credential_prompt,
+from ...safety import (spend_refusal, CREDENTIAL_MANAGER, DATE_OF_BIRTH_GATE, GUARD_TEXT, STORE_PACKAGE, SWIPE_INSTRUCTION, known_credential_prompt,
                         money_refusal, store_payment_sheet, store_refusal, test_payment)
 from ..node import NEXT_STEP, Node, RunContext
 
 ELEMENT_OPS=frozenset({'TAP','TYPE_TEXT','SET_VALUE'})
+TIP_FADE_SECONDS=3
 
 
 def dismiss_credential_prompt(ctx:RunContext,prompt,check_boundary:bool=False):
@@ -142,6 +143,12 @@ class TutorialGuard(Node):
     def run(self,ctx:RunContext):
         ctx.tutorial_visible=bool(SWIPE_INSTRUCTION.search(ctx.screen.text))
         if ctx.tutorial_visible and ctx.agent.instruction_swipe_attempted:
+            # A tip can fade out after the swipe's settle budget, so judge a fresh read, not the one taken mid-fade.
+            fresh=ctx.agent.wait(ctx.screen,TIP_FADE_SECONDS)
+            if ctx.agent.boundary:ctx.agent.boundary.check(ctx.agent.device.foreground(),fresh)
+            ctx.screen=fresh
+            ctx.tutorial_visible=bool(SWIPE_INSTRUCTION.search(fresh.text))
+        if ctx.tutorial_visible and ctx.agent.instruction_swipe_attempted:
             return ctx.finish('Inconclusive','The instructed upward swipe did not advance the screen; stopped before tapping covered controls.')
         return None
 
@@ -215,6 +222,10 @@ class ConsequentialControlGuard(Node):
         if reason:
             agent.history.append(ctx.entry)
             return ctx.finish('Execution error',f'Runner stopped before a consequential control ({reason}): {selected.label}')
+        reason=spend_refusal(selected.label,agent.history,agent.config.spend_labels,agent.config.spend_limit)
+        if reason:
+            agent.history.append(ctx.entry|{'error':reason});agent.stop_code='spend_not_approved'
+            return ctx.finish('Blocked',f'Runner stopped before a control that spends tickets. {reason}: {selected.label}')
         return None
 
 

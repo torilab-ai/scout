@@ -84,8 +84,9 @@ mobile testing workflow for this repository.
   discovered path into a reusable test.
 - Convert `generate-test-cases` output (`cases.csv`) only with
   `import_generated_test_cases`, dry run first, and never map it by hand. Report
-  its held, rejected and `setup_required` rows. Explore each imported case, turn the
-  confirmed path into a typed execution with `draft_typed_path`, then record it with
+  its held, rejected and `setup_required` rows. Then run the whole suite as a batch (below): a first
+  passing run saves the case's path by itself. Explore by hand only the cases the batch could not
+  finish: turn the confirmed path into a typed execution with `draft_typed_path`, then record it with
   `mark_generated_case_explored`, including starting conditions and `control_state` or
   exact-text checkpoints observed in that run.
 - Enforce a case's account and test data instead of leaving them in preconditions. Use
@@ -115,7 +116,8 @@ mobile testing workflow for this repository.
 - Execute exported cases with `run_mobile_test`. For existing saved cases,
   discover the workspace with `list_test_workspaces`, find cases or suites,
   then read `get_test_case` and relevant history. Use `run_test_case` or
-  `run_test_suite` instead of recreating saved cases from prompts. Review suite
+  `run_test_suite` instead of recreating saved cases from prompts; run a whole suite
+  as a batch (see "Running a batch"). Review suite
   ordering and pass `expected_revision` where supported to pin reviewed work.
 - Saved case, suite, and matrix runs are asynchronous. Use their `session_id`
   for `get_run_progress`, `stop_run`, and `enter_text(run_id=session_id, ...)`.
@@ -157,6 +159,47 @@ mobile testing workflow for this repository.
   empty states. Review base and matrix revisions before `run_scenario_matrix`.
   Inspect `get_scenario_matrix_report` using the returned batch `request_id`.
   Fixture hits alone never establish UI correctness.
+
+## UAT database: read only
+
+- Never modify the UAT database (`SCOUT_UAT_DB_URL`). Run only statements that read: no
+  `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `TRUNCATE`, `CREATE`, `ALTER`, `DROP`, `GRANT`, row
+  locks, or functions that change data or settings. This holds even when the login allows
+  writes; if a task needs a change, tell the user and leave it to the backend team.
+- Open every session with `default_transaction_read_only=on` and a statement timeout, and
+  never turn read-only off.
+- Never print the connection string or pass it on a command line.
+- Look up accounts only with `check_actor_accounts`, `check_before_run` and, when the user asks for a search, `find_accounts`.
+  They run fixed queries.
+
+## Actors and test accounts
+
+- Logins come from the shared UAT test password(s) in `.env` (`SCOUT_UAT_TEST_PASSWORD`, and `_2` when some accounts
+  use a second), never a password in chat. With the database set, Scout picks a fitting account at run time and reads
+  that account's email from the database, keeping it for that run only. A username the user pins with
+  `set_actor_accounts`, or names for the run, always wins over the automatic pick.
+- `check_before_run` and `run_suite_by_actor` (dry run) report the automatic picks under `auto_picked`; show them with
+  `fixes` before a real run so the user can pin a different account where they want one. Only a per-actor login in
+  `.env` or the shared password counts as a saved login; `logins_missing` lists actors with neither.
+- Before adding an actor with `save_actor`, ask whether the case needs a different account. A ticket amount or
+  avatar style is a condition on the case. Show the dry run and save only after the user approves.
+- `ready` means the account fits, not that the case's steps are right. Confirm `check_on_phone` items on the device.
+
+## Running a batch
+
+- When asked to run a suite or ticket, run all of its cases. Never hand-pick a few, and never leave a case out because it
+  has no saved path, was not explored, or failed before. Use `run_suite_by_actor` for Twomi Android UAT, and
+  `run_test_suite` with `keep_going=true` for other apps and platforms.
+- Ask once, before the start: show the dry run's plan, `fixes`, `tickets_needed` and `left_out`, and get one approval for the
+  accounts and the `ticket_limit`. It may sign the phone out. If the user already gave both, start without asking.
+- After that, do not stop or ask for a go-ahead until the batch ends. Do not fix cases one at a time while it runs. Ask
+  mid-run only to go over the approved tickets, use a new account, or do something irreversible that was not approved.
+- The batch sets a problem case aside and goes on, waits for an unplugged phone, and tries unclear cases once more. If it was
+  interrupted, continue with `resume_session_id` and the tickets still left of the approved limit.
+- Report from the session's `report`: passed, failed, and could not run grouped by reason. Every case needs one of these
+  endings. Report accounts, data and tickets as setup problems, not app bugs.
+- Then fix shared causes, not single cases, and rerun only the affected cases with `case_ids`, once. Give the user what is left
+  as one list instead of starting another round of repairs.
 
 ## Guards, diagnosis, and evidence
 

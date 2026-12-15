@@ -15,7 +15,7 @@ from typing import Any, Callable
 from .config import ROOT,getenv
 from .device import AndroidDevice, DeviceError, Element, Screen
 from .model import ModelError, choose, field_text
-from .checkpoints import validate_checkpoints, evaluate as evaluate_checkpoints
+from .checkpoints import MAX_ELEMENTS, validate_checkpoints, evaluate as evaluate_checkpoints
 from .skill_import import run_note
 from .starting_conditions import validate_account_username, validate_starting_conditions, check_starting_conditions
 from .execution_contract import check_support, validate_authorizations, fingerprint
@@ -58,6 +58,11 @@ class RunConfig:
     allow_transfer:bool=True
     allow_store_checkout:bool=True
     mcp_host_text:bool=False
+    # Unattended batch: the text model answers ordinary text prompts, because no person or MCP host is watching.
+    auto_text:bool=False
+    # In-app tickets this case may spend; None means no limit. spend_labels are the app's patterns.
+    spend_limit:int|None=None
+    spend_labels:tuple=()
     on_progress:Callable[[list[dict[str,Any]]],None]|None=None
     should_stop:Callable[[],bool]|None=None
     backend:str=''
@@ -65,6 +70,8 @@ class RunConfig:
     platform:str=''
     authorizations:dict[str,Any]|None=None
     account_username:str=''
+    # Run ID of the account check that saw account_username (or a signed-out app) on this device just before this run.
+    account_check_run:str=''
     # Fixed-step step screenshots: 'standard' (every step) or 'minimal' (checkpoint-deciding steps, failures and the
     # final screen). Empty uses SCOUT_EVIDENCE_LEVEL, else 'standard'.
     evidence_level:str=''
@@ -527,7 +534,7 @@ class Agent:
 
     def assess_checkpoints(self,screen:Screen,step:int,final:bool=False)->None:
         if not self.checkpoints:return
-        observation={'step':step,'text':self.redact(screen.text)[:8000], 'elements':self.public_screen(screen)['elements'][:40]}
+        observation={'step':step,'text':self.redact(screen.text)[:8000], 'elements':self.public_screen(screen)['elements'][:MAX_ELEMENTS]}
         self.checkpoint_observations.append(observation)
         self.checkpoint_observations=self.checkpoint_observations[-8:]
         active=[item for item in self.checkpoints if not (item['scope']=='during_run' and self.checkpoint_verdicts[item['id']]['verdict'] in {'satisfied','violated'})]
@@ -536,11 +543,47 @@ class Agent:
         except ModelError as exc:
             results=[{**item,'verdict':'not_observable','confidence':0.0,'reason':self.redact(str(exc)),'evidence_steps':[],'observed':''} for item in active if final or item['scope']=='during_run']
         investigation=None
+        skipped=self.skipped_after_handoff() if final else []
         for result in results:
+            # Only a positive exact check: a missed classification or text_absent already cites what the screen showed.
+            if skipped and result['verdict']=='violated' and result['scope']=='during_run' and result['method'] in {'text_present','text_matches','control_state'}:
+                result.update(verdict='not_reached',confidence=0.0,evidence_steps=[],reason='Not tested: after the saved path stopped, the decision agent did not perform '+', '.join(skipped[:5])+'. This does not establish an app failure.')
             if result['verdict']=='violated':
                 if investigation is None:investigation=self.capture_checkpoint_investigation()
                 result['investigation']=investigation
             self.checkpoint_verdicts[result['id']]=self.redact_object(result)
+
+    def skipped_after_handoff(self)->list[str]:
+        """Saved actions nobody performed after replay handed over, in path order; empty when the rest of the path was done.
+
+        A check that was never seen is a failure only when its step was really performed. An action the agent did on a
+        control with another label counts as skipped: that leaves the check unproven, never passed."""
+        replay=self.protocol.replay if self.protocol else {}
+        if replay.get('mode')!='handed_off':return []
+        remaining=self.execution['actions'][replay['stopped_at']-1:]
+        # The stopped action itself ran when only its expected result was missing.
+        if replay['stop_reason']=='end_mismatch':remaining=remaining[1:]
+        done=[entry for entry in self.history[replay['handoff_index']:] if not entry.get('error') and not entry.get('stale')]
+        skipped,position,scrolls=[],0,[]
+        for action in remaining:
+            operation,selector=action['operation'],action.get('selector') or {}
+            if operation in {'OBSERVE','REQUIRE'} or action.get('optional'):continue
+            def performed(entry):
+                if operation=='SWIPE':return entry.get('operation') in {'SWIPE','SWIPE_'+action['direction'].upper()}
+                if entry.get('operation')!=operation:return False
+                if operation not in {'TAP','LONG_PRESS','TAP_BURST','DRAG'}:return True
+                label=str(entry.get('label') or '')
+                return (not selector.get('resource_id') or selector['resource_id']==entry.get('resource_id')) and (not selector.get('text') or selector['text']==label) and label.startswith(selector.get('text_starts_with') or '')
+            found=next((index for index in range(position,len(done)) if performed(done[index])),None)
+            target=next((value for value in selector.values() if value),'')
+            name=operation+(f' {target!r}' if target else '')
+            if found is None:
+                # A scroll only brings the next control into view, so it matters only when no later step was reached.
+                (scrolls if operation=='SWIPE' else skipped).append(name)
+            else:
+                position=found+1
+                if operation!='SWIPE':scrolls=[]
+        return skipped+scrolls
 
     def during_run_requirements_met(self)->bool:
         """True when the case has required during-run checkpoints and every one of them is already satisfied."""

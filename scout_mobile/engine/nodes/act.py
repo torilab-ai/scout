@@ -99,7 +99,7 @@ class ResolveText(Node):
             raise DeviceError('Refusing to send a password or verification code to the MCP host model; use the local credential provider.')
         if auth_intent:
             raise DeviceError('Could not identify this authentication field as email or password; no account value was sent to a text model.')
-        if not agent.config.mcp_host_text:
+        if not agent.config.mcp_host_text or agent.config.auto_text:
             value=agent.generate_text(goal,same,ctx.public['text'],agent.history)
             entry['text_source']='text model'
             entry['text']=agent.redact(value)

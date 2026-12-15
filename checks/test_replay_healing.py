@@ -116,6 +116,56 @@ class HandOffTests(unittest.TestCase):
             self.assertEqual(agent.protocol.replay['stop_reason'], 'prerequisite_missing')
 
 
+class SkippedStepTests(unittest.TestCase):
+    """A check nobody tested after a hand-off is Inconclusive; one whose step ran and did not show it stays Failed."""
+    ROW = '<node class="Button" text="{0}" clickable="true" bounds="[0,0][200,100]"/><node class="Text" text="Style {0}" bounds="[0,200][400,260]"/>'
+
+    def outcome(self, after, stop='end_mismatch', checks=None, tail=(), final='Realistic'):
+        check = {'id': 'chibi', 'expected': 'Style Chibi', 'scope': 'during_run', 'required': True, 'method': 'text_present'}
+        tap = lambda name: {'id': name.lower(), 'operation': 'TAP', 'selector': {'text': name}}
+        actions = [tap('Anime'), tap('Chibi'), {**tap('Tip'), 'optional': True}, tap('Realistic'), *tail]
+        with tempfile.TemporaryDirectory() as folder, patch.dict('os.environ', KEY):
+            agent = make_agent(folder, actions, parse(MENU), checkpoints=checks or [check], capabilities=['target_gestures'] if tail else [])
+            del agent.assess_checkpoints
+            agent.capture_checkpoint_investigation = lambda: None
+            agent.history = [{'operation': 'TAP', 'action_id': 'anime', 'label': 'Anime'}]
+            agent.protocol.replay.update(mode='handed_off', stop_reason=stop, stopped_at=1, action_id='anime', operation='TAP', handoff_index=1)
+            if stop is None:agent.protocol.replay.update(mode='replayed')
+            agent.history += [{'operation': 'TAP', 'label': entry} if isinstance(entry, str) else entry for entry in after]
+            agent.assess_checkpoints(parse(self.ROW.format(final)), 9, True)
+            return agent.checkpoint_outcome(), agent.checkpoint_verdicts, agent.reason_code(agent.checkpoint_outcome(), '')
+
+    def test_a_skipped_step_is_inconclusive_and_named(self):
+        outcome, verdicts, code = self.outcome(['Realistic'])
+        self.assertEqual((outcome, verdicts['chibi']['verdict'], code), ('Inconclusive', 'not_reached', 'path_not_reached'))
+        self.assertIn("did not perform TAP 'Chibi'", verdicts['chibi']['reason'])
+
+    def test_a_step_that_ran_without_its_result_is_still_a_failure(self):
+        self.assertEqual(self.outcome(['Chibi', 'Realistic'])[0], 'Failed')
+
+    def test_a_full_replay_still_fails(self):
+        self.assertEqual(self.outcome([], stop=None)[0], 'Failed')
+
+    def test_a_failed_tap_or_wrong_order_does_not_count_as_performed(self):
+        self.assertEqual(self.outcome([{'operation': 'TAP', 'label': 'Chibi', 'error': 'lost'}, 'Realistic'])[0], 'Inconclusive')
+        self.assertEqual(self.outcome(['Realistic', 'Chibi'])[0], 'Inconclusive')
+
+    def test_a_stopped_action_that_never_ran_must_be_performed(self):
+        self.assertEqual(self.outcome(['Chibi', 'Realistic'], stop='target_not_found')[0], 'Inconclusive')
+        self.assertEqual(self.outcome(['Anime', 'Chibi', 'Realistic'], stop='target_not_found')[0], 'Failed')
+
+    def test_only_a_trailing_scroll_matters(self):
+        swipe = {'id': 'scroll', 'operation': 'SWIPE', 'selector': {'text': 'Realistic'}, 'direction': 'up'}
+        self.assertEqual(self.outcome(['Chibi', 'Realistic'], tail=[swipe])[0], 'Inconclusive')
+        self.assertEqual(self.outcome(['Chibi', 'Realistic', {'operation': 'SWIPE_UP'}], tail=[swipe])[0], 'Failed')
+        last = {'id': 'last', 'operation': 'TAP', 'selector': {'text': 'Next'}}
+        self.assertEqual(self.outcome(['Chibi', 'Realistic', 'Next'], tail=[swipe, last])[0], 'Failed')
+
+    def test_a_final_check_the_last_screen_contradicts_still_fails(self):
+        final = {'id': 'end', 'expected': 'Style Realistic', 'scope': 'final', 'required': True, 'method': 'text_present'}
+        self.assertEqual(self.outcome(['Realistic'], checks=[final], final='Anime')[0], 'Failed')
+
+
 class EndCheckTests(unittest.TestCase):
     def test_expected_text_already_showing_and_nothing_changed_is_an_end_mismatch(self):
         both = parse(MENU + SHEET)

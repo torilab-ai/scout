@@ -112,6 +112,35 @@ class ControlStateTests(unittest.TestCase):
         self.assertIsNone(control_state(twice, 'Save', 'enabled'))
         self.assertIsNone(control_state([{'label': 'Save', 'checkable': False}], 'Save', 'checked'))
 
+    def absent(self, labels, text='Ask anything', final=True, proof=True, label='Emotions'):
+        checks = [{'id': 'heart', 'expected': label, 'scope': 'final', 'required': True, 'method': 'control_state', 'state': 'absent'}]
+        if proof:
+            checks.append({'id': 'chat', 'expected': 'Ask anything', 'scope': 'final', 'required': True, 'method': 'text_present'})
+        seen = [{'step': 3, 'text': text, 'elements': [{'label': item} for item in labels]}]
+        return evaluate(validate_checkpoints(checks), seen, 'goal', final)[0]['verdict']
+
+    def test_absent_control_is_exact_and_sees_badges(self):
+        self.assertEqual(self.absent(['Back', 'More options']), 'satisfied')
+        self.assertEqual(self.absent(['Back', 'Emotions']), 'violated')
+        self.assertEqual(self.absent(['Back', 'Emotions, NEW']), 'violated')
+        self.assertEqual(self.absent(['Back', 'Emotions settings']), 'satisfied')
+
+    def test_absent_control_needs_a_proven_screen_and_a_full_list(self):
+        self.assertEqual(self.absent(['Home'], text='Feed'), 'not_observable')
+        self.assertEqual(self.absent(['Back'], proof=False), 'not_observable')
+        self.assertEqual(self.absent([]), 'not_observable')
+        self.assertEqual(self.absent([f'Item {index}' for index in range(40)]), 'not_observable')
+
+    def test_absent_control_is_checked_only_at_the_end(self):
+        with self.assertRaisesRegex(ValueError, 'final'):
+            validate_checkpoints([self.check('absent', 'during_run')])
+
+    def test_absent_control_must_be_absent_in_the_exploration(self):
+        trace = lambda label: [{'screen': {'text': 'x', 'elements': [{'label': label}]}}]
+        check_against_run([self.check('absent')], trace('Back'))
+        with self.assertRaisesRegex(ValueError, 'is on the final screen'):
+            check_against_run([self.check('absent')], trace('Save, NEW'))
+
     def test_exploration_must_have_seen_the_control(self):
         trace = [{'screen': {'text': 'x', 'elements': [{'label': 'Save'}]}}]
         check_against_run([self.check()], trace)
@@ -290,11 +319,11 @@ class ReasonCodeTests(unittest.TestCase):
 
 
 class AccountGuardTests(unittest.TestCase):
-    def run_guard(self, case, run_username='', secrets=()):
+    def run_guard(self, case, run_username='', secrets=(), check=''):
         from scout_mobile.engine.nodes.setup import CheckAccountRole
         from scout_mobile.engine.node import RunContext
         with tempfile.TemporaryDirectory() as folder, patch.dict('os.environ', {'SCOUT_ANDROID_DRIVER': 'adb'}):
-            agent = Agent(RunConfig(PKG, 'synthetic', case, Path(folder), account_username=run_username))
+            agent = Agent(RunConfig(PKG, 'synthetic', case, Path(folder), account_username=run_username, account_check_run=check))
             agent.device = None
             agent.secrets = list(secrets)
             agent.capture_device_info = lambda: {}
@@ -315,6 +344,20 @@ class AccountGuardTests(unittest.TestCase):
 
     def test_username_with_nothing_to_verify_it_blocks(self):
         self.assertEqual(self.run_guard({'starting_conditions': {'account_username': 'dog'}})['reason_code'], 'account_unverifiable')
+
+    def test_account_check_of_an_actor_run_stands_in_for_the_case_step(self):
+        case = {'starting_conditions': {'account_role': 'creator'}}
+        self.assertEqual(self.run_guard(case, 'dog')['reason_code'], 'account_unverifiable')
+        self.assertIsNone(self.run_guard(case, 'dog', check='run-1'))
+        self.assertIsNone(self.run_guard({'starting_conditions': {'account_role': 'guest'}}, check='run-1'))
+        self.assertEqual(self.run_guard(self.REQUIRE, check='run-1')['reason_code'], 'account_not_configured')
+        self.assertEqual(self.run_guard(case, 'dog', secrets=['dog'], check='run-1')['reason_code'], 'account_not_configured')
+
+    def test_a_request_cannot_claim_an_account_was_checked(self):
+        from scout_mobile import dashboard_jobs
+        with patch.object(dashboard_jobs, 'check_support', return_value=None), patch.object(dashboard_jobs, 'negotiate_case'):
+            with self.assertRaisesRegex(ValueError, 'Invalid account check'):
+                dashboard_jobs.start({'case': {'id': 'c', 'platform': 'Android', 'app_id': PKG, 'goal': 'G', 'steps': 'S', 'expected': 'E', 'title': 'T', 'revision': 1}, '_account_check': ['run-1']}, None)
 
     def test_username_cannot_be_a_credential(self):
         result = self.run_guard({'starting_conditions': {'account_username': 'dog'}, **self.REQUIRE}, secrets=['dog'])

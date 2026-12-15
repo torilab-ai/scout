@@ -14,12 +14,21 @@ VERDICTS = {
 }
 
 
-CONTROL_STATES = {'enabled', 'disabled', 'checked', 'unchecked'}
+CONTROL_STATES = {'enabled', 'disabled', 'checked', 'unchecked', 'absent'}
+STATES_TEXT = 'enabled, disabled, checked, unchecked or absent'
+MAX_ELEMENTS = 40  # Controls kept per observation; a longer list cannot prove that one is absent.
 TEXT_METHODS = {'text_present', 'text_absent', 'text_matches'}
-from .validation import compile_pattern, text_matches  # re-exported; the rule lives in contracts
+from .validation import compile_pattern, control_shown, text_matches  # re-exported; the rule lives in contracts
 
 def control_state(elements, label, state):
-    """True or False for the one control with this exact label; None when it is missing or ambiguous."""
+    """True or False for the one control with this exact label; None when it is missing or ambiguous.
+
+    absent is True when no control has the label, alone or followed by a badge ("Emotions, NEW"). It is None on a screen
+    without controls, or when the list was cut and the control could be in the missing part."""
+    if state == 'absent':
+        if control_shown(elements, label):
+            return False
+        return True if 0 < len(elements) < MAX_ELEMENTS else None
     found = [item for item in elements if str(item.get('label', '')).casefold() == label.casefold()]
     if len(found) != 1:
         return None
@@ -49,7 +58,9 @@ def validate_checkpoints(value):
         if item['method'] == 'text_matches':
             compile_pattern(expected)
         if (item['method'] == 'control_state') != ('state' in item) or ('state' in item and item['state'] not in CONTROL_STATES):
-            raise ValueError('control_state needs state enabled, disabled, checked or unchecked; other methods take no state.')
+            raise ValueError(f'control_state needs state {STATES_TEXT}; other methods take no state.')
+        if item.get('state') == 'absent' and item['scope'] != 'final':
+            raise ValueError('control_state absent needs scope final: before its screen opens, every control is absent.')
         ids.add(identity)
         result.append({**item, 'expected': expected.strip()})
     if result and not any(item['required'] for item in result):
@@ -71,7 +82,7 @@ def evaluate(checkpoints, observations, goal, final=False):
             verdict = 'not_observable' if holds is None else 'satisfied' if holds else 'violated'
             if not final and verdict != 'satisfied':
                 verdict = 'not_reached'
-            results.append({**checkpoint, 'verdict': verdict, 'confidence': 0.0 if holds is None else 1.0, 'reason': 'Exact control label not found once on the observed screen.' if holds is None else f'Exact {checkpoint["state"]} check on the observed control.', 'evidence_steps': [] if holds is None else [latest['step']], 'observed': json.dumps(latest.get('elements', []), ensure_ascii=False)[:2000]})
+            results.append({**checkpoint, 'verdict': verdict, 'confidence': 0.0 if holds is None else 1.0, 'reason': ('The screen showed no controls, or too many to check.' if checkpoint['state'] == 'absent' else 'Exact control label not found once on the observed screen.') if holds is None else f'Exact {checkpoint["state"]} check on the observed controls.', 'evidence_steps': [] if holds is None else [latest['step']], 'observed': json.dumps(latest.get('elements', []), ensure_ascii=False)[:2000]})
             continue
         if checkpoint['method'] != 'classification':
             # Literal absence is evaluated on a nonempty observed screen, never an empty dump.
@@ -108,4 +119,9 @@ def evaluate(checkpoints, observations, goal, final=False):
                 verdict = 'not_observable'
             observation = evidence.get(ref)
             results.append({**checkpoint, 'verdict': verdict, 'confidence': confidence, 'reason': reason + (f' Supporting observation: step {int(ref)+1}.' if ref != 'none' else ' No supporting step was selected.'), 'evidence_steps': [int(ref)] if ref != 'none' else [], 'observed': (observation['text'][:3000] + '\nControl states: ' + json.dumps(observation.get('elements', []), ensure_ascii=False)[:4500]) if observation else '', 'model': response.get('model') or getenv('TYPESAFE_MODEL', 'jev-latest'), 'probabilities': answer['probabilities']})
+    # An absent control says something only on the right screen, so another final check must prove which screen this is.
+    proven = any(item['scope'] == 'final' and item['verdict'] == 'satisfied' and item['method'] != 'text_absent' and item.get('state') != 'absent' for item in results)
+    for item in results:
+        if item.get('state') == 'absent' and item['verdict'] in {'satisfied', 'violated'} and not proven:
+            item.update(verdict='not_observable', confidence=0.0, reason='No other final check proved that this is the right screen, so the control being absent or present proves nothing.')
     return results
