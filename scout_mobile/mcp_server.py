@@ -2214,7 +2214,7 @@ def mobile_session_start(package: str, platform: Literal['Android', 'iOS', 'Web'
                          allow_purchase: bool = True, allow_delete_account: bool = True, allow_transfer: bool = True, allow_store_checkout: bool = True,
                          project: str = 'General', ticket_key: str = '', account: str = '', test_email: str = '', test_password: str = '',
                          reply_detail: Literal['full', 'changes'] = 'full', adb: str | None = None,
-                         case_ids: list[str] | None = None) -> dict[str, Any]:
+                         case_ids: list[str] | None = None, guards: Literal['on', 'off'] | None = None) -> dict[str, Any]:
     """Start a driver-mode session, the default way to explore and verify on a device: you choose every action,
     Scout runs no model and judges each mobile_check. Holds the device lease until
     mobile_session_end (or 15 idle minutes), so no other Scout run can use the device meanwhile.
@@ -2247,6 +2247,10 @@ def mobile_session_start(package: str, platform: Literal['Android', 'iOS', 'Web'
     bare host), the session's package becomes the site's host, and allowed_packages lists other hosts it may act on.
     No serial is needed; each Web session gets its own browser (set SCOUT_WEB_HEADED=1 to watch it). mobile_swipe
     scrolls, mobile_back is browser Back, and the same refs, checks, guards and evidence apply.
+    guards='off' (or SCOUT_GUARDS=off in .env, which this overrides) turns off four guards for this session: the store
+    sheet's real-card refusal, the credential-typing refusals (host text may go into password, PIN and OTP fields, and
+    only the configured test credentials are redacted), and the app boundary (any app, System UI included; allowed_packages
+    is then not needed). Pass it only when the user asked for it. The consent, purchase, deletion and transfer flags still apply.
     """
     load_local_env()
     adb_path = adb or getenv("ADB_PATH") or "adb"
@@ -2265,7 +2269,7 @@ def mobile_session_start(package: str, platform: Literal['Android', 'iOS', 'Web'
         return driver.DriverError('INVALID_ARGS', str(exc)[:500], 'Read the cases with get_test_case, or start without case_ids.', retry='never').envelope('session_start')
     return driver.start(platform, (package or '').strip(), device_serial, adb_path, title, allow_consent, launch, allowed_packages, project, ticket_key, account,
                         test_email, test_password, reply_detail, covers, allow_purchase, allow_delete_account, allow_transfer,
-                        allow_store_checkout)
+                        allow_store_checkout, guards or '')
 
 
 @mcp.tool()

@@ -409,6 +409,13 @@ pipeline. Each guard has its own error code:
 | Repeating an action that changed nothing | `NO_PROGRESS` |
 | Credential field or private code | `CREDENTIAL_FIELD` |
 
+With `guards="off"` on `mobile_session_start` (or `SCOUT_GUARDS=off` in `.env`; the argument wins), three of these stop
+refusing. `APP_BOUNDARY` stops: the session may act in any app, System UI included, and `allowed_packages` may name a
+store. The real-card case of `STORE_CHECKOUT` stops, so a store sheet may be confirmed with any card, though
+`allow_store_checkout=false` still refuses it. `CREDENTIAL_FIELD` for `text` stops: host text may be typed into
+password, PIN and OTP fields, and only the configured test credentials are redacted from evidence. Unattended runs also
+skip the ticket spend limit. The session start reply and `result.json` show `guards`, and the result notes say they were off.
+
 Rules for credentials and app boundaries:
 - Credentials are typed only with `credential="email"` or `credential="password"`, never as
   `text`. The account comes from one of three places, in this order:
