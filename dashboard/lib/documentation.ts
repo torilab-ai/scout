@@ -166,7 +166,8 @@ export const documentation: DocSection[] = [
         ['TAP / OBSERVE', 'Taps a control found by label or ID, or waits for a screen text. Only TAP can be optional.'],
         ['SWIPE / DRAG / BACK', 'Gestures and navigation. SWIPE needs a selector and the target_gestures capability.'],
         ['TYPE_TEXT / CLEAR_TEXT / SUBMIT', 'Ordinary text input. Credentials are never typed this way.'],
-        ['BACKGROUND / RESTART_APP', 'Leave and return to the app, or restart it, as native Scout steps.']
+        ['BACKGROUND / RESTART_APP', 'Leave and return to the app, or restart it, as native Scout steps.'],
+        ['USE_BLOCK', 'Runs a setup block saved once per app (save_setup_block), with params. Blocks are kept in the setup-blocks folder of the repo and shared through git. A block is expanded at run start, so editing the block changes every case that uses it from its next run. Needs the setup_blocks capability.']
       ] },
       { kind: 'list', title: 'Test accounts', items: [
         'Set account_username on a case and add a REQUIRE step with require_account, so a wrong or signed-out account ends as Blocked rather than a false result.',
