@@ -218,6 +218,30 @@ class RunnerSafetyTests(unittest.TestCase):
   fake.swipe_scrollable_next_item.assert_called_once()
   fake.tap.assert_not_called()
 
+ def test_tip_still_fading_after_the_swipe_is_read_again(self):
+  from scout_mobile.device import Screen
+  tip=Screen('',[],'Swipe up for more','tip',1080,2340)
+  fading=Screen('',[],'Swipe up for more 1','fading',1080,2340)
+  after=Screen('',[],'troy john','feed',1080,2340)
+  fake=Mock();fake.wait_for_content.return_value=tip;fake.observe.return_value=after
+  fake.wait_for_change.side_effect=[fading,after];fake.foreground.return_value='app';fake.installed.return_value=True
+  fake.command.return_value=SimpleNamespace(stdout=b'versionName=1.0\n')
+  fake.screenshot.side_effect=lambda path:Path(path).write_bytes(b'png')
+  fake.swipe_scrollable_next_item.return_value={'start':[270,1548],'end':[270,172],'duration_ms':300}
+  decisions=[{'operation':op,'target':None,'confidence':1,'model':'test','latency_ms':1,'jev':{}} for op in ('SWIPE_UP','DONE')]
+  with tempfile.TemporaryDirectory() as directory,patch('scout_mobile.agent.AndroidDevice',return_value=fake),patch('scout_mobile.agent.choose',side_effect=decisions):
+   result=Agent(RunConfig('app','fake',{'goal':'Reach the next feed item','steps':'Go'},Path(directory),expected_text='troy john')).run()
+  self.assertEqual(result['status'],'Passed',result['notes'])
+  fake.swipe_scrollable_next_item.assert_called_once()
+
+ def test_back_is_offered_only_after_an_action_changed_the_screen(self):
+  from scout_mobile.model import decision_options
+  first=[{'operation':'OBSERVE'}]
+  self.assertNotIn('BACK',decision_options([],'Feed','Open Inbox',first)[0])
+  self.assertNotIn('BACK',decision_options([],'Feed','Open Inbox',[*first,{'operation':'TAP','page_changed':False}])[0])
+  self.assertIn('BACK',decision_options([],'Inbox','Open Inbox',[*first,{'operation':'TAP','page_changed':True}])[0])
+  self.assertNotIn('BACK',decision_options([],'Inbox','Open Inbox',[{'operation':'TAP','page_changed':True}],'iOS')[0])
+
  def test_startup_waits_for_splash_to_expose_accessible_content(self):
   from scout_mobile.device import Screen
   device=AndroidDevice('fake')
@@ -684,10 +708,10 @@ class PurchaseDefaultTests(unittest.TestCase):
    self.assertIs(inspect.signature(fn).parameters['allow_transfer'].default,True,name)
    self.assertIs(inspect.signature(fn).parameters['allow_store_checkout'].default,True,name)
 
- def guard(self,label,text='',allow_purchase=True,platform='Android',alert=False,delete=True,transfer=True,store=True,foreground=''):
+ def guard(self,label,text='',allow_purchase=True,platform='Android',alert=False,delete=True,transfer=True,store=True,foreground='',tickets=None):
   from types import SimpleNamespace
   from scout_mobile.engine.nodes.guards import ConsequentialControlGuard
-  agent=SimpleNamespace(platform=platform,config=SimpleNamespace(allow_purchase=allow_purchase,allow_delete_account=delete,allow_transfer=transfer,allow_store_checkout=store),history=[],
+  agent=SimpleNamespace(platform=platform,config=SimpleNamespace(allow_purchase=allow_purchase,allow_delete_account=delete,allow_transfer=transfer,allow_store_checkout=store,spend_labels=(r'^unlock\b',),spend_limit=tickets),history=[],
                         device=SimpleNamespace(has_alert=lambda screen:alert))
   ctx=SimpleNamespace(agent=agent,selected=SimpleNamespace(label=label),screen=SimpleNamespace(text=text),entry={},foreground=foreground,
                       finish=lambda status,note:(status,note))
@@ -703,6 +727,11 @@ class PurchaseDefaultTests(unittest.TestCase):
    self.assertEqual(self.guard(label,transfer=False)[0],'Execution error',label)
   self.assertEqual(self.guard('Delete account',delete=False)[0],'Execution error')
 
+ def test_unattended_guard_stops_before_unapproved_tickets(self):
+  self.assertIsNone(self.guard('Unlock · 2'))
+  self.assertIsNone(self.guard('Unlock · 2',tickets=2))
+  self.assertEqual(self.guard('Unlock · 2',tickets=0)[0],'Blocked')
+
  def test_unattended_guard_confirms_the_store_sheet_only_with_a_test_payment(self):
   self.assertIsNone(self.guard('Purchase','App Store · [Environment: Sandbox] · Purchase'))
   self.assertIsNone(self.guard('Buy','Google Play · Test card, always approves · Buy',foreground='com.android.vending'))
@@ -717,9 +746,13 @@ class PurchaseDefaultTests(unittest.TestCase):
   from types import SimpleNamespace
   from scout_mobile.execution_runtime import ExecutionBlocked, check_action
   element=SimpleNamespace(label='Buy now',password=False,role='button')
-  def agent(allow):
-   return SimpleNamespace(config=SimpleNamespace(allow_consent=True,allow_purchase=allow,allow_delete_account=True,allow_transfer=False),consent_confirmation_required=lambda label,text:False,
+  def agent(allow,tickets=None):
+   return SimpleNamespace(history=[],config=SimpleNamespace(allow_consent=True,allow_purchase=allow,allow_delete_account=True,allow_transfer=False,spend_labels=(),spend_limit=tickets),consent_confirmation_required=lambda label,text:False,
                           redact=lambda text:text,boundary=SimpleNamespace(current='app',authorize=lambda op,el:None))
   check_action(agent(True),'TAP',element,SimpleNamespace(text='Shop'))
   with self.assertRaises(ExecutionBlocked):check_action(agent(False),'TAP',element,SimpleNamespace(text='Shop'))
+  priced=SimpleNamespace(label='Continue for 2 tickets',password=False,role='button')
+  check_action(agent(True,2),'TAP',priced,SimpleNamespace(text='Pack'))
+  with self.assertRaises(ExecutionBlocked) as stopped:check_action(agent(True,0),'TAP',priced,SimpleNamespace(text='Pack'))
+  self.assertEqual(stopped.exception.code,'spend_not_approved')
   with self.assertRaises(ExecutionBlocked):check_action(agent(True),'TAP',SimpleNamespace(label='Withdraw',password=False,role='button'),SimpleNamespace(text='Wallet'))

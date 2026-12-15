@@ -17,6 +17,12 @@ def named_account(name: str) -> tuple[str, str]:
     key = 'SCOUT_ACCOUNT_' + name.upper()
     return (getenv(key + '_EMAIL', '') or '').strip(), getenv(key + '_PASSWORD', '') or ''
 
+def fixed_uat_passwords() -> list[str]:
+    """The one or two shared passwords UAT test accounts sign in with (QA typically reuses these across accounts).
+    Scout matches each account's stored salted hash against these to learn its password, and reads its email from
+    the database, so only these passwords live in .env — no per-account email or password."""
+    return [p for p in (getenv('SCOUT_UAT_TEST_PASSWORD', '') or '', getenv('SCOUT_UAT_TEST_PASSWORD_2', '') or '') if p]
+
 def screen_recording_enabled() -> bool:
     """Video evidence is off unless SCOUT_SCREEN_RECORDING is explicitly enabled."""
     return (getenv('SCOUT_SCREEN_RECORDING', '') or '').strip().lower() in {'1', 'true', 'yes', 'on'}

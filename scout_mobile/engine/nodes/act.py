@@ -54,6 +54,10 @@ class FocusField(Node):
     def run(self,ctx:RunContext):
         agent=ctx.agent;same=ctx.target
         if ctx.op not in {'TYPE_TEXT','SET_VALUE'} or agent.platform=='iOS' or same.focused:return None
+        # Appium sets a field's text directly, which needs no focus. Tapping first can open tips or move the field
+        # (Twomi's Refine bubble covers the description box), so only ADB, which types into the focused field, taps.
+        from ...appium_device import AppiumAndroidDevice
+        if isinstance(agent.device,AppiumAndroidDevice):return None
         agent.device.tap(same)
         focused_screen=agent.device.observe()
         if agent.device.foreground()==CREDENTIAL_MANAGER:
@@ -99,7 +103,7 @@ class ResolveText(Node):
             raise DeviceError('Refusing to send a password or verification code to the MCP host model; use the local credential provider.')
         if auth_intent:
             raise DeviceError('Could not identify this authentication field as email or password; no account value was sent to a text model.')
-        if not agent.config.mcp_host_text:
+        if not agent.config.mcp_host_text or agent.config.auto_text:
             value=agent.generate_text(goal,same,ctx.public['text'],agent.history)
             entry['text_source']='text model'
             entry['text']=agent.redact(value)

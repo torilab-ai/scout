@@ -66,3 +66,9 @@ def compile_pattern(pattern):
 
 def text_matches(pattern, text):
     return bool(compile_pattern(pattern).search(text))
+
+
+def control_shown(elements, label: str) -> bool:
+    """Whether a control has this label, alone or followed by a badge ("Emotions, NEW")."""
+    name = label.casefold()
+    return any(item == name or item.startswith(name + ',') for item in (str(element.get('label', '')).casefold() for element in elements))

@@ -3,11 +3,12 @@ from __future__ import annotations
 import copy
 import re
 import time
-from ...safety import (CREDENTIAL_MANAGER, DATE_OF_BIRTH_GATE, GUARD_TEXT, STORE_PACKAGE, SWIPE_INSTRUCTION, known_credential_prompt,
+from ...safety import (spend_refusal, CREDENTIAL_MANAGER, DATE_OF_BIRTH_GATE, GUARD_TEXT, STORE_PACKAGE, SWIPE_INSTRUCTION, known_credential_prompt,
                         money_refusal, store_payment_sheet, store_refusal, test_payment)
 from ..node import NEXT_STEP, Node, RunContext
 
 ELEMENT_OPS=frozenset({'TAP','TYPE_TEXT','SET_VALUE'})
+TIP_FADE_SECONDS=3
 
 
 def dismiss_credential_prompt(ctx:RunContext,prompt,check_boundary:bool=False):
@@ -62,6 +63,31 @@ class ObserveForeground(Node):
         if agent.boundary:
             ctx.screen=agent.device.observe()
             agent.boundary.check(ctx.foreground,ctx.screen)
+
+
+LOADING_WAIT_SECONDS=30
+
+
+class LoadingWait(Node):
+    name='loading_wait';role='perception';locked=True
+    summary='Wait out a loading overlay that leaves the app with no text and no controls before the decision agent may give up.'
+    requires=('foreground',)
+    def run(self,ctx:RunContext):
+        agent=ctx.agent;screen=ctx.screen
+        if screen is None or screen.elements or screen.text.strip() or ctx.foreground!=agent.config.package:return None
+        # A spinner over a dimmed screen (Twomi after "Bring Mio to life") hides the whole tree; an empty tree is
+        # not a dead end until it stays empty for LOADING_WAIT_SECONDS.
+        started=time.monotonic()
+        while time.monotonic()-started<LOADING_WAIT_SECONDS:
+            if ctx.config.should_stop and ctx.config.should_stop():return None
+            time.sleep(1)
+            fresh=agent.device.observe()
+            if fresh.elements or fresh.text.strip():
+                ctx.screen=fresh
+                if agent.boundary:agent.boundary.check(agent.device.foreground(),fresh)
+                agent.history.append({'step':ctx.step,'operation':'WAIT','label':'Loading screen','note':'waited for content','waited_ms':int((time.monotonic()-started)*1000),'elapsed_ms':agent.elapsed_ms()})
+                return None
+        return None
 
 
 class CredentialPrompt(Node):
@@ -142,6 +168,12 @@ class TutorialGuard(Node):
     def run(self,ctx:RunContext):
         ctx.tutorial_visible=bool(SWIPE_INSTRUCTION.search(ctx.screen.text))
         if ctx.tutorial_visible and ctx.agent.instruction_swipe_attempted:
+            # A tip can fade out after the swipe's settle budget, so judge a fresh read, not the one taken mid-fade.
+            fresh=ctx.agent.wait(ctx.screen,TIP_FADE_SECONDS)
+            if ctx.agent.boundary:ctx.agent.boundary.check(ctx.agent.device.foreground(),fresh)
+            ctx.screen=fresh
+            ctx.tutorial_visible=bool(SWIPE_INSTRUCTION.search(fresh.text))
+        if ctx.tutorial_visible and ctx.agent.instruction_swipe_attempted:
             return ctx.finish('Inconclusive','The instructed upward swipe did not advance the screen; stopped before tapping covered controls.')
         return None
 
@@ -215,6 +247,10 @@ class ConsequentialControlGuard(Node):
         if reason:
             agent.history.append(ctx.entry)
             return ctx.finish('Execution error',f'Runner stopped before a consequential control ({reason}): {selected.label}')
+        reason=spend_refusal(selected.label,agent.history,agent.config.spend_labels,agent.config.spend_limit)
+        if reason:
+            agent.history.append(ctx.entry|{'error':reason});agent.stop_code='spend_not_approved'
+            return ctx.finish('Blocked',f'Runner stopped before a control that spends tickets. {reason}: {selected.label}')
         return None
 
 

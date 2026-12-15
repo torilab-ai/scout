@@ -53,7 +53,9 @@ The script reports these; it cannot do them for you.
   - `SCOUT_TEST_EMAIL` / `SCOUT_TEST_PASSWORD`: **your own** disposable UAT
     account. Don't share one with a teammate (concurrent sessions break login
     tests) and never use production credentials. See [test account setup](test-account.md).
-  - iOS only: the `SCOUT_IOS_*` signing values; see [iOS host setup](ios-appium.md#host-setup).
+  - Real iPhone only (not simulators): the `SCOUT_IOS_*` signing values, after
+    [signing WebDriverAgent](ios-appium.md#sign-webdriveragent-physical-iphone-only)
+    once in Xcode.
 - [ ] **Connect the phone.** Android: turn on USB debugging and tap Allow on the
       phone. Some UAT builds reject emulators. iOS: trust the Mac and turn on
       Developer Mode.
@@ -92,6 +94,10 @@ saved case end to end and check that its result is in your dashboard.
 
 Before filing a bug from a Failed run, review the checkpoint evidence: a
 violated checkpoint is a possible bug until a person accepts it.
+
+## Before you test a ticket
+
+Read [what Scout needs to test a ticket](ticket-inputs.md). It lists the inputs to collect before the first batch, including the spec, app build, phone, accounts, data and decisions, and the setup order to follow.
 
 ## If something fails
 

@@ -27,7 +27,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.utilities.types import Image
 
 from .agent import Agent, RunConfig
-from .config import ROOT, load_local_env, getenv, default_package
+from .config import ROOT, load_local_env, getenv, default_package, fixed_uat_passwords, named_account
 from .dashboard_runtime import ensure_dashboard
 from .device import AndroidDevice
 from .devices import connected
@@ -39,7 +39,7 @@ from .execution_contract import decode_export, validate_execution
 from .capabilities import capabilities, diagnose
 
 
-from . import project_report, setup_blocks, skill_import
+from . import account_switch, actors, batch, project_report, setup_blocks, skill_import, uat_accounts
 mcp = FastMCP(PRODUCT_NAME, instructions=skill_import.INSTRUCTIONS)
 CASE_FIELDS = ("id", "revision", "goal", "steps", "expected")
 from .evidence import inventory as evidence_inventory, allowed as evidence_allowed
@@ -302,7 +302,7 @@ class CheckpointInput(BaseModel):
     scope: Literal['during_run', 'final'] = Field(description='At least once during execution, or only the final observation.')
     required: bool = Field(description='Whether this checkpoint must be satisfied for the case to pass.')
     method: Literal['classification', 'text_present', 'text_absent', 'text_matches', 'control_state']
-    state: Literal['enabled', 'disabled', 'checked', 'unchecked'] | None = Field(default=None, description='control_state only: required state of the control whose exact label is in expected.')
+    state: Literal['enabled', 'disabled', 'checked', 'unchecked', 'absent'] | None = Field(default=None, description='control_state only: required state of the control whose exact label is in expected. absent means no control has that label, needs scope final, and counts only when another final check proves the screen.')
 
 
 class StartingConditionsInput(BaseModel):
@@ -331,6 +331,7 @@ def get_test_case_template() -> dict[str, Any]:
             "text_present/text_absent perform case-insensitive substring checks; avoid generic words.",
             "text_matches searches a case-insensitive regular expression (1-300 characters, no repeated repeating groups) in the screen text; use it for formats such as \\d{2}-\\d{2} or \\d+分前 when the exact value varies.",
             "control_state checks one control by exact label (state enabled/disabled/checked/unchecked) without a model; prefer it over classification for on/off controls.",
+            "For a control that must not be shown, such as an icon button, use control_state with state absent and scope final, plus a required final check that proves the screen. Copy the label from a run where the control was shown; a wrong label passes. text_absent cannot see control labels.",
             "A REQUIRE execution action ends the run as Blocked, naming what is missing, when test data or the account_role is not established.",
             "When many cases share a setup path, save it once with save_setup_block and start each case with a USE_BLOCK action (id, package, block, params; add setup_blocks to required_capabilities) instead of copying the actions. Before exploring a path to a screen, look for blocks with list_setup_blocks(query=...) and chain them by starts_from/ends_on.",
             "Missing text on the wrong screen does not establish a bug. Use contextual classification when needed.",
@@ -986,12 +987,12 @@ def _prompt_account(email: str, password: str) -> dict:
     return {'test_account': {'email': email, 'password': password}} if email else {}
 
 
-def _start_library_session(packet: dict, request_id: str | None):
+def _start_library_session(packet: dict, request_id: str | None, path: str = '/library-sessions'):
     request_id=str(uuid.UUID(request_id)) if request_id else str(uuid.uuid4())
     packet['request_id']=request_id
     packet['client_capabilities']=capabilities()
     try:
-        return _bridge_request('/library-sessions',packet)
+        return _bridge_request(path,packet)
     except ValueError as exc:
         raise ValueError(f'{exc} Start request_id: {request_id}. For an unknown start outcome, inspect get_run_progress(session-{uuid.UUID(request_id).hex}) before retrying with the same request_id.') from None
 
@@ -1404,6 +1405,236 @@ def _suite_cases(client, workspace_id: str, project: str, suite: str, platform: 
     return chosen
 
 
+AVATAR_STYLES = ['realistic', 'anime', 'chibi', '3d_game', 'animal']
+
+
+def _account_facts(usernames: list[str]) -> tuple[dict[str, dict[str, Any]] | None, str]:
+    """Database facts, or None with the reason. Scout keeps working without the database."""
+    if not usernames:
+        return {}, 'No accounts to look up.'
+    try:
+        facts: dict[str, dict[str, Any]] = {}
+        for start in range(0, len(usernames), actors.MAX_ACCOUNTS):
+            facts.update(uat_accounts.lookup(usernames[start:start + actors.MAX_ACCOUNTS]))
+        return facts, 'Checked in the UAT database.'
+    except uat_accounts.LookupUnavailable as exc:
+        return None, str(exc)
+
+
+@mcp.tool()
+def list_actors() -> dict[str, Any]:
+    """List the actors (kinds of account test cases need), the usernames this tester approved for each, and whether a
+    login is saved locally. Never returns emails or passwords. The list is open: add more with save_actor.
+    """
+    load_local_env()
+    chosen = actors.accounts()
+    return {'actors': [{**actor.model_dump(), 'accounts': chosen.get(actor.key, []),
+                        'login_saved': None if actor.needs.signed_out else actors.login_saved(actor.key)} for actor in actors.load()],
+            'database_configured': uat_accounts.configured()}
+
+
+@mcp.tool()
+def save_actor(actor: dict[str, Any], dry_run: bool = True) -> dict[str, Any]:
+    """Add or update one actor in the shared list. Dry-run by default: show the user the result and warnings, and save
+    only after they approve. First ask whether the case really needs a different account; an amount of tickets or an
+    avatar style is a condition on the case, not a new actor. Fields: key, name, description, phrases (words in
+    preconditions that point to it), priority (higher wins), used_up, and needs: signed_out, min_tickets, min_avatars,
+    min_videos, min_avatars_without_style, empty_account, min_empty_accounts, styles, active_plan, phone_check (what only the phone can confirm).
+    """
+    return actors.save(actor, dry_run)
+
+
+@mcp.tool()
+def set_actor_accounts(actor: str, usernames: list[str]) -> dict[str, Any]:
+    """Save the test accounts the user picked for an actor on this computer: the main one first, then spares. Use only
+    visible usernames the user named, never an email, and never choose one for them. An empty list clears the actor.
+    """
+    return {'actor': actor, 'accounts': actors.assign(actor, usernames).get(actor, [])}
+
+
+@mcp.tool()
+def check_actor_accounts(actor: str, usernames: list[str] | None = None) -> dict[str, Any]:
+    """Check whether the approved accounts, or the usernames the user names, can play an actor. Reads the UAT database
+    with one fixed read-only query and returns counts only. Saves nothing.
+    """
+    load_local_env()
+    chosen = actors.find(actors.load(), actor)
+    wanted = actors.clean_usernames(usernames) if usernames else actors.accounts().get(actor, [])
+    facts, database = _account_facts([] if chosen.needs.signed_out else wanted)
+    return {'actor': actor, 'database': database, 'login_saved': None if chosen.needs.signed_out else actors.login_saved(actor),
+            'accounts': [{'username': name, **actors.choose_account(chosen, [name], facts), 'facts': (facts or {}).get(name)} for name in wanted]}
+
+
+@mcp.tool()
+def find_accounts(actor: str, styles: list[str] | None = None, min_tickets: int = 0, max_tickets: int | None = None, limit: int = 10) -> dict[str, Any]:
+    """Find logins that could play an actor, when the user asks for a search. Reads the UAT database with one fixed read-only
+    query, limited to logins flagged there as test accounts that sign in with a password. Returns usernames and counts, never
+    emails. Saves nothing: show the result, let the user pick, then use set_actor_accounts. last_used helps to spot accounts a
+    colleague may be using. The user puts the login in .env; never ask for a password in chat.
+    """
+    if type(limit) is not int or not 1 <= limit <= 50:raise ValueError('limit must be 1-50.')
+    load_local_env()
+    chosen = actors.find(actors.load(), actor)
+    if chosen.needs.signed_out:raise ValueError(f'{chosen.name} is signed out, so it needs no account.')
+    try:facts = uat_accounts.search()
+    except uat_accounts.LookupUnavailable as exc:return {'actor': actor, 'database': str(exc), 'logins': []}
+    return {'actor': actor, 'database': 'Checked in the UAT database.',
+            'logins': actors.matches(chosen, facts, {'styles': styles or [], 'min_tickets': min_tickets, 'max_tickets': max_tickets}, limit)}
+
+
+def _check_suite(workspace_id: str, project: str, suite: str, platform: str, case_ids: list[str] | None, default_actor: str = '') -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    """The account report for a suite, and the saved cases it covers."""
+    uuid.UUID(workspace_id)
+    load_local_env()
+    client = _library_dashboard()
+    chosen = _suite_cases(client, workspace_id, project, suite, platform, case_ids)
+    saved = {case['id']: case for case in client.request('/api/cases')}
+    if absent := [case['title'] for case in chosen if case['id'] not in saved]:
+        raise ValueError(f'These cases could not be read: {", ".join(absent[:5])}.')
+    known, approved = actors.load(), actors.accounts()
+    if default_actor:actors.find(known, default_actor)
+    cases = [saved[case['id']] for case in chosen]
+    used = {key for case in cases if (key := actors.pick_actor(case, known)['actor'] or default_actor)}
+    # Auto-pick a fitting database account for any used actor with none pinned (pinned wins). The search facts also
+    # serve the per-case fit check, so pinned usernames the search did not return are looked up and merged in.
+    try:
+        facts: dict[str, dict[str, Any]] | None = uat_accounts.search()
+        database = 'Checked in the UAT database.'
+        # Auto-pick only accounts Scout can actually sign in to: those whose stored hash matches a shared password.
+        if fixed_uat_passwords():
+            usable = account_switch.loginnable(list(facts))
+            pickable = {name: values for name, values in facts.items() if name in usable}
+        else:
+            pickable = facts
+        approved, picks = actors.auto_pick(known, used, approved, pickable)
+    except uat_accounts.LookupUnavailable as exc:
+        facts, database, picks = None, str(exc), {}
+    wanted = list(dict.fromkeys(name for key in sorted(used) for name in approved.get(key, [])))
+    if facts is not None:
+        absent = [name for name in wanted if name not in facts]
+        if absent:
+            extra, _ = _account_facts(absent)
+            facts = {**facts, **(extra or {})}
+    else:
+        facts, database = _account_facts(wanted)
+    report = actors.check_cases(cases, known, approved, facts, AVATAR_STYLES, default_actor)
+    signed_out = {actor.key for actor in known if actor.needs.signed_out}
+    return {'execution_started': False, 'database': database, **report,
+            'auto_picked': [{'actor': key, 'username': pick['username'], 'confirm': pick['confirm']} for key, pick in picks.items()],
+            'logins_missing': _logins_missing(report, signed_out)}, {case['id']: case for case in cases}
+
+
+def _logins_missing(report: dict[str, Any], signed_out: set[str]) -> list[str]:
+    """Actors Scout cannot sign in. A shared password counts only for accounts whose stored hash it matches, so a
+    pinned account that uses another password is listed here before a run instead of failing at the switch."""
+    assigned: dict[str, set[str]] = {}
+    for case in report.get('cases', []):
+        if case.get('actor') and case.get('account'):
+            assigned.setdefault(case['actor'], set()).add(case['account'])
+    usable = account_switch.loginnable(sorted({name for names in assigned.values() for name in names})) if fixed_uat_passwords() else set()
+    missing = []
+    for key in report['by_actor']:
+        if key in signed_out or all(named_account(key)):
+            continue
+        names = assigned.get(key)
+        if names and not names <= usable or not names and not actors.login_saved(key):
+            missing.append(key)
+    return missing
+
+
+@mcp.tool()
+def check_before_run(workspace_id: str, project: str, suite: str, platform: Literal['Android','iOS','Web'],
+                     case_ids: list[str] | None = None, default_actor: str = '') -> dict[str, Any]:
+    """Check a suite's accounts before running it. Never touches a device, edits a case or starts a run. Sorts cases into
+    ready, check_on_phone and needs_fix, and groups fixes so one answer settles many cases. This covers accounts only,
+    not whether steps are right. runnable_case_ids are in actor order; run each actor's cases as their own
+    run_test_suite call after signing in that account. default_actor is used for cases that do not say. Show the user `fixes` and never pick an account for them.
+    """
+    return _check_suite(workspace_id, project, suite, platform, case_ids, default_actor)[0]
+
+
+@mcp.tool()
+def run_suite_by_actor(workspace_id: str, project: str, suite: str, serial: str, case_ids: list[str] | None = None,
+                       dry_run: bool = True, conditions_confirmed: bool = False, max_steps: int = 40, ticket_limit: int | None = None,
+                       default_actor: str = '', resume_session_id: str | None = None,
+                       allow_consent: bool = True, allow_purchase: bool = True, allow_delete_account: bool = True, allow_transfer: bool = True, allow_store_checkout: bool = True,
+                       authorizations: dict[str, Any] | None = None, replay: Literal['heal','strict'] = 'heal',
+                       evidence_level: Literal['standard','minimal'] | None = None, request_id: str | None = None) -> dict[str, Any]:
+    """Run a whole Android suite unattended, switching accounts on the phone. No approval is needed to start.
+    Dry-run by default: returns the plan, tickets_needed, ticket_balances, the cases left out and why, and logins_missing.
+    Then start the whole suite with dry_run=false and report the plan. Before starting, it checks each ticket-spending
+    account's balance in the UAT database against what its cases need. If any balance is short or unreadable it does not
+    start and returns top_up: tell the user which account to top up and by how much. Do not pick a few cases, wait for
+    saved paths, or ask again per case. It returns a session_id for get_run_progress.
+    Every case is attempted. One without a saved path is worked out on the screen from its steps, and its path is saved when
+    it passes. A case that fails, is blocked or ends unclear is set aside and the next one starts. An unplugged phone pauses
+    the batch until it is back, and a case the phone dropped during runs once more unless it may have spent tickets. `phone`
+    lists read-only warnings (screen off, Stay awake off, low battery, not authorized): relay them to the user. Unclear cases and accounts that could not be put in place get one more try at the end, except
+    cases that may have spent tickets. The finished session has `report`: every case passed, failed, or could not run with
+    the reason, also noted on cases that have never run. ticket_limit is the total in-app tickets the stated costs may add up
+    to, by default tickets_needed; a case that states no cost may not spend any. default_actor names the account kind for cases that do not say.
+    resume_session_id runs only the cases an interrupted session never reached. Twomi Android UAT only; for other apps
+    use run_test_suite with keep_going=true.
+    """
+    if resume_session_id:
+        if case_ids is not None:raise ValueError('Give either case_ids or resume_session_id.')
+        case_ids = get_run_progress(resume_session_id).get('skipped_case_ids') or []
+        if not case_ids:raise ValueError('That session is still running or left no cases to resume.')
+    if ticket_limit is not None and (type(ticket_limit) is not int or not 0 <= ticket_limit <= 1000):raise ValueError('ticket_limit must be 0-1000.')
+    report, saved = _check_suite(workspace_id, project, suite, 'Android', case_ids, default_actor)
+    if ticket_limit is None:
+        # The stated costs of the cases that can run; the balance check below decides whether the accounts can pay them.
+        ticket_limit = min(1000, sum(actors.case_conditions(saved[row['case_id']], [])['spends'] for row in report['cases']
+                                     if row['status'] != 'needs_fix' and not saved[row['case_id']].get('sandbox')))
+    left_out = [{'case_id': row['case_id'], 'title': row['title'], 'why': 'No account fits. ' + row['why']} for row in report['cases'] if row['status'] == 'needs_fix']
+    usable = [row for row in report['cases'] if row['status'] != 'needs_fix']
+    # Grouped by account first, because the limit is used up in run order.
+    groups: dict[tuple[str, str | None], list[dict[str, Any]]] = {}
+    for row in usable:
+        groups.setdefault((row['actor'], row['account']), []).append(row)
+    ordered = [row for rows in groups.values() for row in rows]
+    refused = actors.over_limit([saved[row['case_id']] for row in ordered], ticket_limit)
+    left_out += [{'case_id': row['case_id'], 'title': row['title'], 'why': refused[row['case_id']]} for row in ordered if row['case_id'] in refused]
+    plan = [{'actor': actor, 'username': username, 'case_ids': ids} for (actor, username), rows in groups.items()
+            if (ids := [row['case_id'] for row in rows if row['case_id'] not in refused])]
+    summary = {'counts': report['counts'], 'database': report['database'], 'fixes': report['fixes'], 'ticket_warnings': report['ticket_warnings'], 'logins_missing': report['logins_missing'],
+               'auto_picked': report['auto_picked'],
+               'tickets_needed': sum(actors.case_conditions(saved[row['case_id']], [])['spends'] for row in ordered if not saved[row['case_id']].get('sandbox')), 'ticket_limit': ticket_limit,
+               'ticket_balances': report.get('ticket_balances', []),
+               'top_up': actors.short_of_tickets(report.get('ticket_balances', []), report['database']),
+               'left_out': left_out,
+               'confirm_on_phone': [{'title': row['title'], 'why': row['why']} for row in usable if row['status'] == 'check_on_phone'],
+               'plan': [{**group, 'cases': len(group['case_ids'])} for group in plan],
+               # Read-only checks; they warn and never block, since the batch also waits for an unplugged phone.
+               'phone': batch.phone_readiness(serial, os.getenv('ADB_PATH') or 'adb')}
+    if dry_run:
+        return {'dry_run': True, 'execution_started': False, **summary}
+    if summary['top_up']:
+        # Never start a batch the accounts cannot pay for: the user tops up first.
+        return {'dry_run': False, 'execution_started': False, 'stopped_for': 'tickets', **summary}
+    client = _library_dashboard()
+    if not plan:
+        for item in left_out:
+            batch.note_not_run(client, workspace_id, item['case_id'], item['why'])
+        return {'dry_run': False, 'execution_started': False, **summary}
+    session = _start_batch({'workspace_id': workspace_id, 'dashboard_url': client.url,
+        'cases': [{'id': case_id, 'revision': saved[case_id]['revision']} for group in plan for case_id in group['case_ids']],
+        'actor_plan': plan, 'left_out': left_out, 'ticket_limit': ticket_limit, 'serial': serial, 'conditions_confirmed': conditions_confirmed, 'start_mode': 'relaunch', 'max_steps': max_steps,
+        'allow_consent': allow_consent, 'allow_purchase': allow_purchase, 'allow_delete_account': allow_delete_account, 'allow_transfer': allow_transfer, 'allow_store_checkout': allow_store_checkout,
+        'replay': replay, 'authorizations': authorizations or {}, 'evidence_level': evidence_level or ''}, request_id)
+    return {'dry_run': False, **summary, 'session': session}
+
+
+def _start_batch(packet: dict[str, Any], request_id: str | None) -> dict[str, Any]:
+    """Start a run that never stops for one case. Its own path makes an outdated bridge refuse it."""
+    try:
+        return _start_library_session({**packet, 'keep_going': True}, request_id, '/batch-sessions')
+    except ValueError as exc:
+        if 'Not found' in str(exc):
+            raise ValueError('The running Scout bridge is older than this feature. Stop it (python -m scout_mobile.local_server), then retry.') from None
+        raise
+
+
 @mcp.tool()
 def run_test_suite(workspace_id: str, project: str, suite: str,
                     platform: Literal['Android','iOS','Web'], serial: str,
@@ -1413,7 +1644,8 @@ def run_test_suite(workspace_id: str, project: str, suite: str,
                     authorizations: dict[str, Any] | None = None, account_username: str = '',
                     replay: Literal['heal','strict'] = 'heal',
                     test_email: str = '', test_password: str = '',
-                    evidence_level: Literal['standard','minimal'] | None = None) -> dict[str, Any]:
+                    evidence_level: Literal['standard','minimal'] | None = None,
+                    keep_going: bool = False, ticket_limit: int = 0) -> dict[str, Any]:
     """Start a sequential regression of up to 100 saved cases from one suite.
     Read definitions and confirm prerequisites, including that later cases can
     follow earlier ones. Optional case_ids selects a subset in that exact order;
@@ -1428,14 +1660,20 @@ def run_test_suite(workspace_id: str, project: str, suite: str,
     in run_test_case: one account from the prompt for every case in this run.
     evidence_level works as in run_test_case. Android cases in one suite share one Appium session.
     replay works as in run_test_case, for every case; use 'strict' for a release gate.
+    keep_going=true runs an unattended batch instead: no case stops it, every case is relaunched and attempted, unclear
+    ones get one more try, first passing runs save their path, and the finished session has `report`. ticket_limit is
+    the total in-app tickets approved for it (default none); apps whose spending controls are not in
+    data-profiles/apps.json are only recognised by labels such as "for 2 tickets". Prefer it when nobody is watching.
     """
     client=_library_dashboard()
     chosen=_suite_cases(client,workspace_id,project,suite,platform,case_ids)
-    return _start_library_session({'workspace_id':workspace_id,'dashboard_url':client.url,
+    packet={'workspace_id':workspace_id,'dashboard_url':client.url,
                                                'cases':[{'id':c['id'],'revision':c['revision']} for c in chosen],
                                                'serial':serial,'conditions_confirmed':conditions_confirmed,
                                                'start_mode':start_mode,'max_steps':max_steps,'allow_consent':allow_consent,'allow_purchase':allow_purchase,'allow_delete_account':allow_delete_account,'allow_transfer':allow_transfer,'allow_store_checkout':allow_store_checkout,'replay':replay,'authorizations':authorizations or {},'account_username':account_username,
-                                               'evidence_level':evidence_level or '',**_prompt_account(test_email,test_password)},request_id)
+                                               'evidence_level':evidence_level or '',**_prompt_account(test_email,test_password)}
+    if keep_going:return _start_batch({**packet,'start_mode':'relaunch','ticket_limit':ticket_limit},request_id)
+    return _start_library_session(packet,request_id)
 
 
 @mcp.tool()
@@ -2168,14 +2406,15 @@ def mobile_wait(session_id: str, text: str | None = None, absent_text: str | Non
 
 @mcp.tool()
 def mobile_check(session_id: str, id: str, method: Literal['text_present', 'text_absent', 'text_matches', 'control_state', 'time_label'] | None = None,
-                 expected: str = '', state: Literal['enabled', 'disabled', 'checked', 'unchecked'] | None = None, required: bool = True,
+                 expected: str = '', state: Literal['enabled', 'disabled', 'checked', 'unchecked', 'absent'] | None = None, required: bool = True,
                  context_text: str = '', timeout_ms: int = 0, poll_ms: int = 250, near_text: str = '', since: str = '',
                  rules: list[dict[str, Any]] | None = None, tolerance_s: int = 2, case_id: str = '') -> dict[str, Any]:
     """Have Scout judge one condition on a fresh screen and record it as a checkpoint: satisfied, violated or
     not_observable. No model is used.
     - text_present / text_absent: case-insensitive substring of the screen text (control labels are not screen text).
     - text_matches: case-insensitive regular expression in `expected`, for formats whose value varies (\\d{2}-\\d{2}).
-    - control_state: the one control labeled exactly `expected` is in `state`.
+    - control_state: the one control labeled exactly `expected` is in `state`. absent: no control has that label, alone or
+      with a badge ("Emotions, NEW"); it needs context_text, and a label you saw in a run where the control was shown.
     - time_label: the relative-time label for an item created at `since` (ISO 8601 with offset, e.g. the device_time of
       the step that created it), computed from `rules` against the device clock when the screen is read. Rules are tried
       in order: {"under": "1m", "text": "Just now"}, {"under": "1h", "text": "{minutes}m"}, {"under": "24h",

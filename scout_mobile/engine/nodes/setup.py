@@ -25,6 +25,10 @@ class CheckAccountRole(Node):
         role=agent.starting_conditions['account_role'] or username
         if not role and not verifies:return None
         if username and username in agent.secrets:code,reason='account_not_configured','the account username must not be a locally configured credential.'
+        elif agent.config.account_check_run and (username or not verifies):
+            # An actor run already read this account on screen, so the case needs no step of its own.
+            if username:agent.verified_account={'role':role,'username':username,'source':'account check '+agent.config.account_check_run}
+            return None
         elif not username:code,reason='account_not_configured',f'account "{role}" has no username. Give it when starting the run, or set it on the test case.' if role else 'this case verifies an account but has no username. Give it when starting the run, or set it on the test case.'
         elif not verifies:code,reason='account_unverifiable',f'account "{role}" has no REQUIRE step that verifies it on screen.'
         else:return None
@@ -216,6 +220,9 @@ class ComposeGoal(Node):
     provides=('goal','first_step')
     def run(self,ctx:RunContext):
         agent=ctx.agent;case=agent.config.test_case
-        ctx.goal=agent.redact(f"{case.get('goal','')}\nSteps:\n{case.get('steps','')}\nExpected:\n{case.get('expected','')}")
+        # Preconditions carry the case's test data (names, descriptions, story text) that typing steps need.
+        preconditions='\n'.join(line for line in str(case.get('preconditions') or '').splitlines() if not line.startswith('[generate-test-cases]')).strip()
+        given=f"\nPreconditions and test data:\n{preconditions}" if preconditions else ''
+        ctx.goal=agent.redact(f"{case.get('goal','')}{given}\nSteps:\n{case.get('steps','')}\nExpected:\n{case.get('expected','')}")
         if agent.protocol and agent.protocol.replay['mode']=='handed_off':ctx.goal+='\n'+agent.redact(handoff_notice(agent))
         ctx.first_step=max((entry['step'] for entry in agent.history),default=0)+1 if agent.execution else 1

@@ -6,6 +6,7 @@ import os
 import threading
 import time
 from .agent import Agent, RunConfig
+from .device import INPUT_LIMIT
 from .evidence import inventory as evidence_inventory
 from .config import ROOT,getenv
 from .devices import connected
@@ -41,8 +42,8 @@ def respond(job_id: str, text: str | None, stop: bool = False) -> None:
         if stop:
             job['_stop'].set()
         else:
-            if job['status'] != 'awaiting_input' or not isinstance(text, str) or not text.strip() or len(text) > 200:
-                raise ValueError('Enter 1–200 characters for a run waiting for text.')
+            if job['status'] != 'awaiting_input' or not isinstance(text, str) or not text.strip() or len(text) > INPUT_LIMIT:
+                raise ValueError(f'Enter 1–{INPUT_LIMIT} characters for a run waiting for text.')
             job['_text'] = text
             job['status'] = 'running'
         job['_wake'].set()
@@ -73,6 +74,13 @@ def start(payload: dict, run_lock) -> str:
     if account is not None and (not isinstance(account, tuple) or len(account) != 2):
         raise ValueError('Invalid run account.')
     email, password = account or ('', '')
+    # Same for the account check of an actor run: a tuple cannot arrive in a JSON request.
+    account_check = payload.get('_account_check')
+    if account_check is not None and (not isinstance(account_check, tuple) or len(account_check) != 1 or not isinstance(account_check[0], str)):
+        raise ValueError('Invalid account check.')
+    # An approved ticket limit arrives the same way: (tickets this case may spend, the app's label patterns).
+    spend = payload.get('_spend') or (None, ())
+    if not isinstance(spend, tuple) or len(spend) != 2:raise ValueError('Invalid ticket limit.')
     serial = payload.get('serial')
     adb = getenv('ADB_PATH') or 'adb'
     if not isinstance(serial, str) or serial not in connected(case['platform'], adb):
@@ -135,8 +143,8 @@ def start(payload: dict, run_lock) -> str:
                     JOBS[job_id]['checkpoint_results'] = list(agent.checkpoint_verdicts.values()) if agent else []
                     JOBS[job_id]['starting_condition_results'] = list(agent.starting_condition_results) if agent else []
             job = JOBS[job_id]
-            agent = Agent(RunConfig(package, serial, case, output, adb, steps, 600, str(case.get('assertion_text', '')), allow_consent=allow_consent, allow_purchase=allow_purchase, allow_delete_account=allow_delete_account, allow_transfer=allow_transfer, allow_store_checkout=allow_store_checkout, replay=replay, mcp_host_text=True, on_progress=progress, should_stop=job['_stop'].is_set,authorizations=grants,account_username=str(payload.get('account_username') or ''),
-                                    test_email=email, test_password=password, evidence_level=evidence_level, start_url=web_url))
+            agent = Agent(RunConfig(package, serial, case, output, adb, steps, 600, str(case.get('assertion_text', '')), allow_consent=allow_consent, allow_purchase=allow_purchase, allow_delete_account=allow_delete_account, allow_transfer=allow_transfer, allow_store_checkout=allow_store_checkout, replay=replay, mcp_host_text=True, on_progress=progress, should_stop=job['_stop'].is_set,authorizations=grants,account_username=str(payload.get('account_username') or ''),account_check_run=account_check[0] if account_check else '',
+                                    test_email=email, test_password=password, auto_text=payload.get('_auto_text') is True, spend_limit=spend[0], spend_labels=tuple(spend[1]), evidence_level=evidence_level, start_url=web_url))
             agent.lease.acquire()
             agent.lease_managed=True
             if mode == 'relaunch':

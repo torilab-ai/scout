@@ -1,0 +1,13 @@
+﻿Profile,What must be true,How Scout could check it (to confirm on a device),Used up by tests?,Cases,Question for QA,"Account username (QA fills in, no email or password)",Spare accounts (QA fills in),QA approved?
+create-flow,Signed in; can open the Create avatar flow. Avatar or no avatar both work.,Create avatar opens on Step 1,"No, unless the case finishes creation",38,Does generating face previews cost anything?,,,
+has-avatar,Signed in; the selected account already has at least 1 avatar.,Avatar shows on Profile,No,23,"Can steve-2 (avatar Mio), used by the mocked cases, be shared by testers?",,,
+member,Signed in as any member. Server answers are mocked.,Profile shows a signed-in user,No,11,Can this share an account with has-avatar?,,,
+can-spend-tickets,"Signed in; at least 20 tickets at the start, which covers the most expensive cases.",Ticket count on screen,YES: 1 to 5 tickets per case. Top up.,8,Who can add tickets on UAT? Is there an API or admin tool?,,,
+no-avatar,Signed in; the selected account has no avatar yet.,(+) opens the create flow,YES: finishing a creation uses it up. Keep spares.,6,"How many spares can we make, and how?",,,
+styled-avatars,"Signed in; has avatars made with the new Create flow: Realistic, Chibi, Anime and 3D Game.",Avatars listed on Profile,"Partly: cases edit the story, chips or outfit",6,Can one account hold all four styles?,,,
+old-avatar,"Signed in; has an avatar made BEFORE styles existed, with old free text in Relationship, Personality, Hobbies and About. Also a Chibi avatar made with Create.",Old text shows in Customize Info,YES: saving new values may replace the old text for good,4,"Can old avatars still be made? If not, which accounts have one?",,,
+two-accounts,"One login with 2 accounts to switch between: A has an avatar, B has none.",Both show in the account switcher,YES: B is used up if it gets an avatar,2,"Leaving the flow ""from each entry point"" also includes onboarding. Does that need a new sign-up each time?",,,
+guest,Signed out.,Sign-in prompt shows,No,2,None,,,
+purchased-image,Signed in; owns a purchased avatar image of one adult character.,Image shows in From Purchased Avatars,No,1,Which account has one?,,,
+video-owner,Signed in; owns at least 1 posted video.,Video shows on Profile,No,1,hilarious_dog is used today. Keep it?,,,
+viewer,Signed in as someone who does NOT own the videos being viewed.,Username on Profile,No,1,Which account is the viewer account?,,,

@@ -175,6 +175,9 @@ def _screen_items(text: str) -> list[str]:
     return [item.strip() for item in text.split('\n') if item.strip() and not _VIEW_NAME.fullmatch(item.strip())]
 
 
+WEB_TEXT_ROLES = {'textbox', 'searchbox', 'combobox'}
+
+
 def draft_path(trace: list[dict[str, Any]], package: str, texts: list[str] | None = None) -> dict[str, Any]:
     """Turn an exploration trace into a typed path to review. It never guesses: anything it cannot express is reported."""
     actions: list[dict[str, Any]] = []
@@ -208,6 +211,8 @@ def draft_path(trace: list[dict[str, Any]], package: str, texts: list[str] | Non
         action: dict[str, Any] = {'id': f'step_{step}', 'operation': operation, 'package': str(entry.get('foreground') or package)}
         resource = str(entry.get('resource_id') or '')
         recorded_class = str(entry.get('class_name') or '')
+        # Web text boxes are matched by their role and label: a page can have several fields of the same role.
+        web_field = recorded_class in WEB_TEXT_ROLES and bool(label)
         field_class = recorded_class if recorded_class.endswith(('EditText', 'AutoCompleteTextView')) or recorded_class.startswith('XCUIElementType') else 'android.widget.EditText'
         if operation == 'LONG_PRESS' and entry.get('text_target'):
             # A press on plain text replays on that exact text, at a point clear of nearby controls.
@@ -237,9 +242,14 @@ def draft_path(trace: list[dict[str, Any]], package: str, texts: list[str] | Non
                     continue
                 action['direction'] = entry['direction']
         elif operation == 'CLEAR_TEXT':
-            action['selector'] = {'resource_id': resource} if resource else {'class_name': field_class}
+            action['selector'] = ({'resource_id': resource} if resource else {'class_name': recorded_class, 'text': label} if web_field
+                                  else {'class_name': field_class})
         elif operation == 'TYPE_TEXT':
-            action['selector'] = {'resource_id': resource} if resource else {'class_name': field_class}
+            action['selector'] = ({'resource_id': resource} if resource else {'class_name': recorded_class, 'text': label} if web_field
+                                  else {'class_name': field_class})
+            recorded = str(entry.get('text') or '')  # Kept in the trace only for text that is not a credential.
+            if not pending and recorded and '<' not in recorded:
+                pending.append(recorded)
             if not pending:
                 unsupported.append(f'Step {step}: the text typed here was not recorded; pass it in texts, in order.')
                 before = screen or before
@@ -365,6 +375,11 @@ def check_against_run(checkpoints: list[dict[str, Any]], trace: list[dict[str, A
             continue
         if item['method'] == 'control_state':
             controls = [entry['screen'].get('elements') or [] for entry in trace if entry.get('screen')]
+            if item['state'] == 'absent':
+                from .validation import control_shown
+                if control_shown(controls[-1], item['expected']):
+                    raise ValueError(f'{item["id"]}: control "{item["expected"]}" is on the final screen in the exploration run.')
+                continue
             if not any(str(control.get('label', '')).casefold() == item['expected'].casefold() for elements in (controls[-1:] if item['scope'] == 'final' else controls) for control in elements):
                 raise ValueError(f'{item["id"]}: control "{item["expected"]}" is not in the exploration run.')
             continue

@@ -131,3 +131,25 @@ class ClearFieldTests(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+class ComposeGoalTests(unittest.TestCase):
+    """The run goal must carry the case's test data, which imported cases keep in their preconditions."""
+
+    def goal(self, preconditions):
+        from scout_mobile.engine.node import RunContext
+        from scout_mobile.engine.nodes.setup import ComposeGoal
+        case = {'goal': 'G', 'steps': '1. Type the description.', 'expected': 'E', 'preconditions': preconditions}
+        agent = SimpleNamespace(config=SimpleNamespace(test_case=case), redact=lambda text: text, protocol=None, execution=None, history=[])
+        ctx = RunContext(agent=agent)
+        ComposeGoal().run(ctx)
+        return ctx.goal
+
+    def test_test_data_from_preconditions_is_in_the_goal_without_the_import_note(self):
+        goal = self.goal('The user is on step 2. Test data: Description: Short brown hair.\n\n[generate-test-cases] ID: TC-1-01; Source: abc')
+        self.assertIn('Test data: Description: Short brown hair.', goal)
+        self.assertNotIn('[generate-test-cases]', goal)
+        self.assertLess(goal.index('Short brown hair'), goal.index('Steps:'))
+
+    def test_no_preconditions_keeps_the_old_shape(self):
+        self.assertEqual(self.goal(''), 'G\nSteps:\n1. Type the description.\nExpected:\nE')

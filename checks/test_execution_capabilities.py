@@ -44,6 +44,13 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(validate_execution({'required_capabilities':['app_background'],'actions':[{'id':'away','operation':'BACKGROUND','package':PKG}]})['actions'][0]['background_ms'],3000)
         with tempfile.TemporaryDirectory() as folder,patch.dict('os.environ',{'SCOUT_ANDROID_DRIVER':'adb'}):
             with self.assertRaisesRegex(ValueError,'Unsupported'):Agent(RunConfig(PKG,'synthetic',{'execution':{'required_capabilities':['unknown']}},Path(folder)))
+    def test_only_observe_and_require_may_wait_minutes(self):
+        long_waits=[{'id':'ready','operation':'OBSERVE','package':PKG,'wait_text':'Ready','timeout_ms':300000},
+                    {'id':'done','operation':'REQUIRE','package':PKG,'require_text':'Ready','reason':'Not ready in time.','timeout_ms':600000}]
+        self.assertEqual([a['timeout_ms'] for a in validate_execution({'actions':long_waits})['actions']],[300000,600000])
+        with self.assertRaisesRegex(ValueError,'OBSERVE and REQUIRE'):
+            validate_execution({'actions':[{'id':'tap','operation':'TAP','package':PKG,'selector':{'text':'Go'},'wait_text':'Ready','timeout_ms':60000}]})
+        with self.assertRaises(ValueError):validate_execution({'actions':[{'id':'ready','operation':'OBSERVE','package':PKG,'timeout_ms':600001}]})
     def test_grants_cannot_widen_case_and_consent_is_separate(self):
         with self.assertRaises(ValueError):validate_authorizations({'purchase_entries':['other']},purchase_spec())
         with self.assertRaises(ValueError):validate_authorizations({'clear_data':True},purchase_spec())

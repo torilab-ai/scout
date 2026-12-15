@@ -17,7 +17,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlparse
 
-from .device import AndroidDevice, DeviceError, Element, Screen, tap_point
+from .device import INPUT_LIMIT, AndroidDevice, DeviceError, Element, Screen, tap_point
 
 # UiAutomator2 waits up to this long for the app to go idle before every command (SCOUT_APPIUM_IDLE_TIMEOUT_MS
 # overrides it). Reads during an animation are slow either way (about 500 ms on a Galaxy S22), and an app that never
@@ -242,8 +242,15 @@ class AppiumAndroidDevice(AndroidDevice):
         predicates = [f'@class={literal(element.class_name)}', f'@bounds={literal(bounds)}']
         predicates.append("(@clickable='true' or @checkable='true' or @editable='true' or contains(@class,'EditText') or contains(@class,'AutoCompleteTextView'))")
         if element.resource_id:predicates.append(f'@resource-id={literal(element.resource_id)}')
-        # One snapshot lookup avoids stale candidates during multiple rect calls.
-        matches = self._call(lambda driver: driver.find_elements('xpath', '//*[' + ' and '.join(predicates) + ']'))
+        query = '//*[' + ' and '.join(predicates) + ']'
+        # One snapshot lookup avoids stale candidates during multiple rect calls. A screen still settling (a sheet
+        # sliding in, a row scrolling) can briefly have no match, so look again for up to about a second.
+        for attempt in range(4):
+            matches = self._call(lambda driver: driver.find_elements('xpath', query))
+            if matches:
+                break
+            if attempt < 3:
+                time.sleep(.3)
         if len(matches) != 1:
             raise DeviceError('The observed Appium target is missing or ambiguous; re-observe before acting.')
         return matches[0]
@@ -320,8 +327,8 @@ class AppiumAndroidDevice(AndroidDevice):
         self._call(lambda driver: driver.execute_script('mobile: clickGesture', {'x': int(x), 'y': int(y)}))
 
     def type_text(self, element: Element, value: str) -> None:
-        if not value or len(value) > 200:
-            raise DeviceError('Input text must be 1–200 characters.')
+        if not value or len(value) > INPUT_LIMIT:
+            raise DeviceError(f'Input text must be 1–{INPUT_LIMIT} characters.')
         if element.value and self._shows_hint(element):
             # The observed value is the field's placeholder: the field is empty and clearing could never remove it.
             self.last_text_entry = {'clear': 'hint only'}
@@ -333,19 +340,71 @@ class AppiumAndroidDevice(AndroidDevice):
             element = boxes[0] if len(boxes) == 1 else element
         else:
             self.last_text_entry = {'clear': 'not needed'}
-        target = self._element(element)
+        try:
+            target = self._element(element)
+        except DeviceError:
+            # Focusing a field can resize it or scroll it above the keyboard, so its observed bounds go stale. Use the
+            # focused field (or the only one) on the screen now; anything less certain stays an error.
+            boxes = [item for item in self.observe().elements if item.role == 'textbox']
+            focused = [item for item in boxes if item.focused]
+            moved = focused[0] if len(focused) == 1 else boxes[0] if len(boxes) == 1 else None
+            if moved is None or moved.class_name != element.class_name:
+                raise
+            element, target = moved, self._element(moved)
         self._call(lambda _: target.send_keys(value))
-        if element.password:
+        if element.password or not value.strip():
+            # Spaces alone may show as an empty field or its hint, so the screen cannot confirm them.
             return
         deadline = time.monotonic() + 5
+        wanted = value.strip()
         while True:
-            boxes = [item for item in self.observe().elements if item.role == 'textbox']
-            if any(item.value == value.strip() for item in boxes):  # Observed values are trimmed.
+            screen = self.observe()
+            boxes = [item for item in screen.elements if item.role == 'textbox']
+            if any(item.value == wanted for item in boxes):  # Observed values are trimmed.
+                return
+            # A field with a length limit keeps only the start of a longer value: that is the field working, and the
+            # length it kept is recorded for the case's checks (a 300-character limit test types more than 300).
+            cut = [item for item in boxes if item.value and len(item.value) < len(wanted) and wanted.startswith(item.value)]
+            if cut and len(cut[0].value) >= 20:
+                self.last_text_entry = {**(self.last_text_entry or {}), 'kept_characters': len(cut[0].value), 'typed_characters': len(wanted)}
+                return
+            held = None
+            if not boxes:
+                # A tip bubble or the keyboard can cover the field, dropping it from the visible tree, and the field
+                # may be redrawn as a new element. Read every text field the app has, covered or not.
+                held = self._covered_field_text(target, wanted)
+                if held == wanted or (held and len(held) < len(wanted) and wanted.startswith(held) and len(held) >= 20):
+                    return
+            # Some fields show their text in a separate view once typed (Compose draws it outside the EditText).
+            shown = ' '.join(screen.text.split())
+            if wanted in shown or (len(wanted) > 200 and wanted[:200] in shown):
                 return
             if time.monotonic() >= deadline:
-                # Lengths only: an error must not repeat what was typed.
-                raise DeviceError(f'Appium text entry did not settle to the requested {len(value.strip())} characters; the field held {[len(item.value) for item in boxes]}.')
+                # Lengths and kinds only: an error must not repeat what was typed.
+                seen = f'the field held {[len(item.value) for item in boxes]}' if boxes else (
+                    f'no text field was on screen and the app\'s text fields held {len(held) if held else 0} characters')
+                raise DeviceError(f'Appium text entry did not settle to the requested {len(wanted)} characters; {seen}.')
             time.sleep(.2)
+
+    def _covered_field_text(self, target, wanted: str) -> str | None:
+        """The text of the field that took the entry, read from the field itself rather than the visible tree: the one
+        just typed into, else any text field holding the typed value (or the start a length limit kept)."""
+        texts = []
+        try:
+            texts.append(self._call(lambda _: target.get_attribute('text')))
+        except DeviceError:
+            pass
+        try:
+            fields = self._call(lambda driver: driver.find_elements('xpath', '//android.widget.EditText'))
+            for field in fields[:10]:
+                try:
+                    texts.append(self._call(lambda _: field.get_attribute('text')))
+                except DeviceError:
+                    continue
+        except DeviceError:
+            pass
+        held = [t.strip() for t in texts if isinstance(t, str) and t.strip()]
+        return next((t for t in held if t == wanted), next((t for t in held if wanted.startswith(t)), held[0] if held else None))
 
     def _shows_hint(self, element: Element) -> bool:
         """True when the field's reported text is only its hint. Page source has no hint, so ask the element."""

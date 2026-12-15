@@ -66,13 +66,14 @@ class Action(Strict):
     count: int = Field(default=2, ge=2, le=5)
     interval_ms: int = Field(default=100, ge=50, le=1000)
     wait_text: str = Field(default='', max_length=240)
-    timeout_ms: int = Field(default=5000, ge=100, le=30000)
+    # Up to 30 s; OBSERVE and REQUIRE may wait up to 10 minutes, for work the app says takes minutes (avatar generation).
+    timeout_ms: int = Field(default=5000, ge=100, le=600000)
     # SWIPE: [start, end] fractions of the target along the travel axis; start is on the side the finger begins.
     travel: list[float] = Field(default_factory=lambda:[0.85,0.15], min_length=2, max_length=2)
     # BACKGROUND: time the app spends in the background (Home) before it is brought back.
     background_ms: int = Field(default=3000, ge=500, le=120000)
     # TYPE_TEXT replaces the field's content with this ordinary text; credentials are refused.
-    text: str = Field(default='', max_length=200)
+    text: str = Field(default='', max_length=1000)  # Matches the device typing limit (INPUT_LIMIT), so limit tests can type past a field's cap.
     # TAP only: skip the action when the control does not appear within timeout_ms.
     optional: bool = False
     # Wait this long for the selected control, for example while a toast covers it.
@@ -112,6 +113,8 @@ class Action(Strict):
             raise ValueError('Only REQUIRE takes require_text, require_absent, require_account or reason.')
         if self.appear_ms and self.selector is None:
             raise ValueError('appear_ms needs a selector.')
+        if self.timeout_ms > 30000 and self.operation not in {'OBSERVE','REQUIRE'}:
+            raise ValueError('Only OBSERVE and REQUIRE may wait longer than 30000 ms.')
         if not (0.05<=self.travel[1]<self.travel[0]<=0.95):
             raise ValueError('Swipe travel must be [start, end] with 0.05 <= end < start <= 0.95.')
         if self.operation == 'DRAG' and self.destination is None:

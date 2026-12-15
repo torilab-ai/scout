@@ -60,6 +60,79 @@ Use the actual path to this checkout in place of the example path. If Claude can
 
 ## Tools
 
+### Actors: which account each case needs
+
+An actor is a kind of account, such as Creator (has an avatar and tickets) or Guest (signed out). The shared list is
+`data-profiles/actors.json`. The usernames each tester approves stay in `data-profiles/accounts.local.json`, ignored by Git.
+
+| Tool | Purpose |
+| --- | --- |
+| `list_actors` | List actors, the approved usernames, and whether a login is saved. |
+| `save_actor` | Add or update an actor. Dry run by default; warns about overlaps. |
+| `set_actor_accounts` | Save the usernames the user picked: the main account first, then spares. |
+| `check_actor_accounts` | Check whether accounts can play an actor, and what is missing. |
+| `find_accounts` | Search flagged test accounts with a password login that could play an actor. Suggests only; the user picks. |
+| `check_before_run` | Sort a suite's cases into `ready`, `check_on_phone` and `needs_fix`, with one grouped list of fixes. |
+| `run_suite_by_actor` | Run a whole suite unattended, switching accounts on the phone. Dry run by default. See [Running a batch](#running-a-batch). |
+
+**How a case gets its actor:** `account_role` if it names one, then `login_state="signed_out"`, then the phrases found in
+its preconditions, highest `priority` first. No match or a tie goes to a person. Ticket amounts and avatar styles
+in the preconditions are added as conditions of that case.
+
+**How an account is chosen:** the first approved account that fits. Scout never uses one nobody approved.
+
+**The database is optional.** With `SCOUT_UAT_DB_URL` set and the VPN on, Scout runs one fixed query in a read-only
+transaction, through `psql`, for approved usernames only. It returns counts, styles and plan status, never personal details. Without it, cases are
+marked `check_on_phone`. Counts cover the whole login, not the avatar selected in the app. Accounts without an avatar
+cannot be found by username.
+
+**Running by actor** (Twomi Android UAT only). Before each actor's cases, Scout restarts the app and reads the username on
+the Account tab. If it is wrong, Scout tries the app's **Switch** list, which needs no password. Only then does it sign out and
+sign in, once, with `SCOUT_ACCOUNT_<ACTOR>_EMAIL` and `_PASSWORD` from `.env`. It never completes a sign-up or enters a code.
+It checks again after a case that may have changed the account, such as creating an avatar.
+
+- An account that cannot be put in place holds only its own cases. Scout tries it once more at the end; `held` lists what is left.
+- Without a saved login, Scout never signs an account out.
+- `account_checks` in `get_run_progress` shows how each account was reached. A check takes about 20–40 seconds.
+- Signing out affects whoever uses that phone. One login is saved per actor, so spares must be under the same login.
+- After changing a saved login, restart the bridge. After updating Scout, an old bridge refuses these runs; stop it and retry.
+
+**Limit:** these tools check accounts, not whether the steps are right.
+
+### Running a batch
+
+`run_suite_by_actor` (Twomi Android UAT), or `run_test_suite` with `keep_going=true` (any app or platform), runs a whole suite
+with nobody watching. Nobody needs to approve it. `run_suite_by_actor` picks the accounts and checks their ticket balances
+itself (see **Tickets** below). `run_test_suite` takes the `ticket_limit` you pass.
+
+| Situation | What the batch does |
+| --- | --- |
+| Case without a saved path | Works it out on the screen from the case's steps. If it passes, the path is saved (imported Android cases only). |
+| Failed, blocked or unclear case | Records it and starts the next one from a fresh launch. |
+| Phone unplugged | Waits up to 30 minutes, then carries on when it is back. `waiting_for` in `get_run_progress` says so. |
+| Account cannot be put in place | Holds that account's cases and tries once more at the end. |
+| App asks for ordinary text | The text model answers. Without one, the case ends after 2 minutes. |
+| Three execution errors in a row | Drops the device session, pauses 30 seconds and continues. Six in a row end the batch. |
+| Result not saved to the dashboard | Continues, and tries to save it again at the end. |
+| Device not left clean after a case | Ends the batch, because later results could not be trusted. |
+
+- **Second try:** unclear results and execution errors run once more at the end. Failed and Blocked cases do not, and neither
+  does a case that may have spent tickets.
+- **Tickets:** a case's cost comes from "Spends about N tickets" in its preconditions. In `run_suite_by_actor`, `ticket_limit`
+  defaults to `tickets_needed`, the total of those costs. Before starting, it reads each paying account's balance in the UAT
+  database and lists them in `ticket_balances`. If any balance is short or can't be read, the batch does not start:
+  `stopped_for` is `tickets` and `top_up` names the account and how many tickets to add. Top up, then start again. Cases that
+  do not fit in what is left of `ticket_limit` are left out with that reason (in `run_test_suite` the limit defaults to 0). During a run, Scout refuses a spending control beyond the case's
+  cost. It knows one by a label such as "for 2 tickets", or by the app's patterns in `data-profiles/apps.json`. A spending
+  control that matches neither is not recognised, so add its label there.
+- **Phone:** the dry run's `phone` lists read-only warnings that would stop a long batch part way: the phone not ready
+  over USB, the screen off, Developer options > Stay awake off, or a low battery that is not charging. A case cut off by
+  the phone disconnecting is run once more after it is back, unless it may have spent tickets (then the report says why).
+- **Report:** the finished session has `report`, with every case passed, failed, or could not run, grouped by reason. The
+  reason is also noted on cases that have never run.
+- **Interrupted:** after a bridge restart, use `resume_session_id` with `run_suite_by_actor` to run only the cases not reached.
+- A batch needs 2 GB of free disk space to start.
+
 ### Saved library, history, and regression
 
 These tools use the **local dashboard**, which needs no sign-in, with owner
@@ -83,7 +156,7 @@ Runs ended because the MCP server stopped, and CLI runs, are not saved automatic
 | `get_test_case_history` | Page through runs (`kind="runs"`) or retained/executed revisions (`kind="revisions"`). |
 | `get_saved_run` | Read a dashboard run UUID, its trace, device/log data, evidence metadata, reviews, and notes. |
 | `run_test_case` | Start one saved case asynchronously on a selected device. |
-| `run_test_suite` | Run all suite cases or an explicitly ordered subset sequentially. |
+| `run_test_suite` | Run all suite cases or an explicitly ordered subset sequentially. `keep_going=true` runs them as an unattended batch. |
 | `run_test_suite_on_both_platforms` | Run a suite's Android cases and iOS cases at the same time, one device each. |
 | `get_run_progress` | Read session status, last 20 guarded steps, decisions, input request, outcomes, and skipped cases. |
 | `stop_run` | Request a cooperative stop and skip remaining suite cases. |
@@ -378,7 +451,8 @@ decides whether a condition holds on a fresh screen.
 - `near_text`: limits a text check to the two text items on each side of `near_text`, so a label is
   matched to its own row (Lorna's comment), not to another row on the same screen.
 - `control_state`: the one control labeled exactly `expected` is `enabled`, `disabled`, `checked` or
-  `unchecked`.
+  `unchecked`. With `absent`, no control has that label, alone or with a badge (`Emotions, NEW`); it
+  needs `context_text`.
 - `context_text`: text that proves this is the screen the check is about. When it is missing the verdict
   is `not_observable`, so absence on the wrong screen never counts as a failure.
 - `timeout_ms`: poll until the condition holds, then judge the last observation.
@@ -617,6 +691,9 @@ field must then hold exactly that text. A selector may use `text_starts_with`, o
 `optional` skips a `TAP` whose control does not appear. `REQUIRE` (`require_text`,
 `require_absent` or `require_account`, plus `reason`) ends the run as Blocked, naming what is
 missing, so absent test data or the wrong account never reads as an app result.
+A step's `timeout_ms` is at most 30000, except `OBSERVE` (with `wait_text`) and `REQUIRE`, which may
+wait up to 600000 for work the app says takes minutes, such as generating an avatar. Use
+`OBSERVE` when the wait is part of what the case tests, so a timeout heals or fails instead of reading as Blocked.
 
 `RESTART_APP` (needs `app_restart`) force-stops and reopens the app, keeping login and data. On
 Android it and any `CLEAR_TEXT` the driver cannot finish run over the device's ADB connection;
@@ -632,7 +709,12 @@ screen. Accounts are verified, not signed in, so sign the right one in on the de
 and passwords never go in cases or run input; they stay in the local credential provider.
 
 The `control_state` checkpoint method checks one control by exact label in `expected`, with
-`state` set to `enabled`, `disabled`, `checked` or `unchecked`, without a model.
+`state` set to `enabled`, `disabled`, `checked`, `unchecked` or `absent`, without a model.
+
+`absent` checks that a control is not shown. Use it for icon buttons: `text_absent` reads screen text
+and cannot see their labels. A label with a badge, such as `Emotions, NEW`, counts as shown. It needs
+scope `final`, and it stays `not_observable` unless another final check proves the screen. Copy the
+label from a run where the control was shown, because a misspelled label would pass.
 
 Every result has a `reason_code`: `verified`, `assertion_violated`, `runner_error`,
 `execution_blocked`, `selector_missing`, `prerequisite_missing`, `account_not_configured`,
@@ -670,6 +752,10 @@ The run's `replay` setting (`run_test_case`, `run_test_suite`, `run_mobile_test`
   wrong way. Hand-off needs a case goal and a decision-model key (`TYPESAFE_API_KEY`, or
   `TEXT_MODEL_API_KEY` with `SCOUT_DECISION_AGENT=llm`), and never happens for guards, missing
   prerequisites, device faults, purchase entries or an active external flow.
+  If the agent skipped a saved step, an exact `during_run` check that was never seen is
+  `not_reached` and names the skipped step, so the run ends Inconclusive (`path_not_reached`),
+  not Failed. If every remaining step was performed and the check still never showed, it is
+  Failed. `final` checks always judge the last screen.
 - `strict`: the decision agent is never called. A stopped replay ends the run as before, a case
   without a saved path is Blocked (`no_saved_path`), and a path with `finish="model"` is
   Blocked (`model_finish`). Use it for a release gate that must give the same result on every

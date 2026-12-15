@@ -27,9 +27,9 @@ from threading import Lock, RLock
 from typing import Any, Callable
 
 from .agent import Agent, RunConfig
-from .checkpoints import CONTROL_STATES, control_state
+from .checkpoints import CONTROL_STATES, STATES_TEXT, control_state
 from .config import ROOT, named_account
-from .device import TOUCH_MARGIN, DeviceError, Element, Screen, TargetCovered, clear_press_point, point_element, scroll_areas, text_rects
+from .device import INPUT_LIMIT, TOUCH_MARGIN, DeviceError, Element, Screen, TargetCovered, clear_press_point, point_element, scroll_areas, text_rects
 from .execution_runtime import ExecutionBlocked, check_text_entry
 from .model import is_credential_field
 from .safety import (CONSENT_GATE, CONSENT_WORD, CREDENTIAL_MANAGER, GUARD_TEXT, PRIVATE_CODE_FIELD, SWIPE_INSTRUCTION,
@@ -343,7 +343,10 @@ class DriverSession(WebSessionMixin):
         for entry in self.agent.history:
             if entry.get('operation') == 'TYPE_CREDENTIAL':
                 draft['unsupported'].append(f"Step {entry['step']}: typed the local {entry.get('credential')} credential. Typed paths cannot type credentials; start the case signed in and add a REQUIRE step with require_account.")
-            if entry.get('foreground') and entry['foreground'] != self.package and entry.get('operation') not in {None, 'OBSERVE'}:
+            if str(entry.get('operation') or '').startswith('WEB_'):
+                draft['unsupported'].append(f"Step {entry['step']}: {entry['operation'].lower()} is a Web-only action that saved paths cannot replay; add an equivalent step by hand or end the path before it.")
+                continue
+            if entry.get('foreground') and not self._same_app(entry['foreground']) and entry.get('operation') not in {None, 'OBSERVE'}:
                 draft['review'].append(f"Step {entry['step']}: acted in {entry['foreground']}; declare it under external_flows before this path can run.")
             if entry.get('twins', 1) > 1:
                 draft['review'].append(f"Step {entry['step']}: {entry.get('label')!r} had {entry['twins']} identical controls on screen; its selector is ambiguous until you narrow it.")
@@ -354,6 +357,8 @@ class DriverSession(WebSessionMixin):
             for spec in self.checks.values():
                 if spec['method'] == 'time_label':
                     draft['review'].append(f"Check {spec['id']} is a time_label: it depends on when the item was created, so it is left out; check the label in a replay with text_matches.")
+                elif spec.get('state') == 'absent':
+                    draft['review'].append(f"Check {spec['id']} is final: end the path on its screen and add a required final check that proves it, such as text_present {spec['context_text']!r}.")
                 elif spec.get('near_text'):
                     draft['review'].append(f"Check {spec['id']} was limited to the text next to {spec['near_text']!r}; a case checkpoint checks the whole screen.")
         return draft
@@ -411,8 +416,9 @@ class DriverSession(WebSessionMixin):
             elif state(element) not in before[key]:changed.append(node)
         removed = [{k: v for k, v in (('role', key[0]), ('label', self.agent.redact(key[3])), ('id', key[2])) if v}
                    for key in before if key not in seen]
+        # Compare the two screens' whole text: the reply's text is cut to a budget, so it would report the cut-off part as removed.
         old_text = set(self.agent.redact(previous.screen.text).split(' · '))
-        new_text = full['text'].split(' · ')
+        new_text = self.agent.redact(snapshot.screen.text).split(' · ')
         changes = {'added': added, 'changed': changed, 'removed': removed,
                    'unchanged': len(full['elements']) - len(added) - len(changed),
                    'text_added': [item for item in new_text if item and item not in old_text][:40],
@@ -443,6 +449,12 @@ class DriverSession(WebSessionMixin):
                 'text': text[:TEXT_LIMIT], 'text_truncated': len(text) > TEXT_LIMIT}
         if GUARD_TEXT in snapshot.screen.text:data['warning'] = 'The app rejected this device as an emulator.'
         return data
+
+    def _same_app(self, foreground: str) -> bool:
+        if self.platform == 'Web':
+            from .web_device import same_site
+            return same_site(foreground, self.package)
+        return foreground == self.package
 
     def _in_app(self, foreground: str, screen: Screen) -> bool:
         # Android reports the app as foreground while the lock screen or notification shade covers it; their controls
@@ -716,8 +728,8 @@ class DriverSession(WebSessionMixin):
             raise DriverError('INVALID_ARGS', 'Pass exactly one of text or credential.', retry='never')
         if credential is not None and credential not in {'email', 'password'}:
             raise DriverError('INVALID_ARGS', 'credential must be email or password.', retry='never')
-        if text is not None and (not text.strip() or len(text) > 200):
-            raise DriverError('INVALID_ARGS', 'text must be 1–200 characters.', retry='never')
+        if text is not None and (not text.strip() or len(text) > INPUT_LIMIT):
+            raise DriverError('INVALID_ARGS', f'text must be 1–{INPUT_LIMIT} characters.', retry='never')
         screen, foreground = self._begin(ref)
         element, _ = self.resolve(ref, screen, foreground)
         if 'TYPE_TEXT' not in element.operations:
@@ -864,7 +876,8 @@ class DriverSession(WebSessionMixin):
 
         text_present / text_absent: case-insensitive substring of the screen text (control labels are not screen text).
         text_matches: a case-insensitive regular expression searched in the screen text.
-        control_state: the one control whose label is exactly `expected` is enabled, disabled, checked or unchecked.
+        control_state: the one control whose label is exactly `expected` is enabled, disabled, checked or unchecked;
+            absent: no control has that label, alone or with a badge ("Emotions, NEW"). It needs context_text.
         time_label: the relative-time label `rules` give for an item created at `since`, read against the device clock.
         context_text must be on screen for the check to count; near_text limits text checks to the few text items around
         it, so a label is matched to its own item, not another one on the same screen.
@@ -933,7 +946,7 @@ class DriverSession(WebSessionMixin):
         if (method and method != checkpoint['method']) or (expected and expected.strip() != checkpoint['expected']) or (state and state != checkpoint.get('state')):
             raise bad('The check differs from the saved case. Leave method, expected and state out; Scout takes them from the case.')
         if near_text or since or rules is not None:raise bad('near_text, since and rules do not apply to a saved case\'s checkpoint.')
-        if checkpoint['method'] == 'text_absent' and not context_text:
+        if (checkpoint['method'] == 'text_absent' or checkpoint.get('state') == 'absent') and not context_text:
             raise bad('Pass context_text: text that proves this is the right screen. Absence on another screen proves nothing.')
         return case, checkpoint
 
@@ -947,7 +960,9 @@ class DriverSession(WebSessionMixin):
             if expected:raise bad('time_label takes its labels from rules, not expected.')
         elif not isinstance(expected, str) or not expected or len(expected) > 1000:raise bad('expected must be 1–1000 characters.')
         if (method == 'control_state') != (state is not None) or (state is not None and state not in CONTROL_STATES):
-            raise bad('control_state needs state enabled, disabled, checked or unchecked; other methods take no state.')
+            raise bad(f'control_state needs state {STATES_TEXT}; other methods take no state.')
+        if state == 'absent' and not context_text:
+            raise bad('Pass context_text: text that proves this is the right screen. Absence on another screen proves nothing.')
         if type(required) is not bool:raise bad('required must be true or false.')
         for name, value in (('context_text', context_text), ('near_text', near_text)):
             if not isinstance(value, str) or len(value) > 240:raise bad(f'{name} must be at most 240 characters.')
@@ -977,6 +992,7 @@ class DriverSession(WebSessionMixin):
             return {'id': spec['id'], 'expected': (labels or ['(no label)'])[0], 'scope': 'during_run', 'required': spec['required'], 'method': 'text_present'}
         definition = {'id': spec['id'], 'expected': spec['expected'], 'scope': 'during_run', 'required': spec['required'], 'method': spec['method']}
         if spec.get('state'):definition['state'] = spec['state']
+        if spec.get('state') == 'absent':definition['scope'] = 'final'
         return definition
 
     def _judge(self, spec: dict[str, Any], screen: Screen, foreground: str, now: str | None) -> tuple[str, str, str, list[str] | None]:
@@ -990,8 +1006,8 @@ class DriverSession(WebSessionMixin):
             elements = self.agent.public_screen(screen)['elements']
             holds = control_state(elements, spec['expected'], spec['state'])
             observed = json.dumps(elements, ensure_ascii=False)
-            if holds is None:return 'not_observable', 'No single control has exactly that label (or it is not checkable).', observed, labels
-            return ('satisfied' if holds else 'violated'), f'Exact {spec["state"]} check on the observed control.', observed, labels
+            if holds is None:return 'not_observable', 'The screen showed no controls, or too many to check.' if spec['state'] == 'absent' else 'No single control has exactly that label (or it is not checkable).', observed, labels
+            return ('satisfied' if holds else 'violated'), f'Exact {spec["state"]} check on the observed controls.', observed, labels
         if not text.strip():
             return 'not_observable', 'Screen text was unavailable.', text, labels
         windows = [text]

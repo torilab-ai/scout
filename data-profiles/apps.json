@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "apps": {
+    "com.torilab.twomi.uat": {
+      "spends": ["\\bto life\\b", "^unlock\\b", "\\bregenerate\\b", "^create (?:this |an? )?outfit\\b"]
+    }
+  }
+}

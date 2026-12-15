@@ -22,6 +22,10 @@ TEXT_INPUT_CLASS = re.compile(r'EditText|AutoCompleteTextView')
 def text_input_class(cls:str) -> bool:
     return bool(TEXT_INPUT_CLASS.search(cls or ''))
 
+# Longest text Scout types in one entry: room for 300- and 500-character field-limit tests (the text model's own
+# limit is the same), while still refusing runaway values.
+INPUT_LIMIT = 1000
+
 class DeviceError(RuntimeError):
     pass
 
@@ -519,8 +523,8 @@ class AndroidDevice:
         self.command('shell','input','swipe',str(x),str(y),str(x),str(y),str(int(hold_ms)))
 
     def type_text(self,element:Element,value:str) -> None:
-        if not value or len(value)>200:
-            raise DeviceError('Input text must be 1–200 characters.')
+        if not value or len(value)>INPUT_LIMIT:
+            raise DeviceError(f'Input text must be 1–{INPUT_LIMIT} characters.')
         if not re.fullmatch(r'[A-Za-z0-9@._+!#$&*()=:/?\- ]+',value):
             raise DeviceError('ADB text input cannot safely type this value. Use a test account with supported ASCII characters.')
         if not element.focused:self.tap(element)
