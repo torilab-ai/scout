@@ -1568,7 +1568,8 @@ def run_suite_by_actor(workspace_id: str, project: str, suite: str, serial: str,
     saved paths, or ask again per case. It returns a session_id for get_run_progress.
     Every case is attempted. One without a saved path is worked out on the screen from its steps, and its path is saved when
     it passes. A case that fails, is blocked or ends unclear is set aside and the next one starts. An unplugged phone pauses
-    the batch until it is back. Unclear cases and accounts that could not be put in place get one more try at the end, except
+    the batch until it is back, and a case the phone dropped during runs once more unless it may have spent tickets. `phone`
+    lists read-only warnings (screen off, Stay awake off, low battery, not authorized): relay them to the user. Unclear cases and accounts that could not be put in place get one more try at the end, except
     cases that may have spent tickets. The finished session has `report`: every case passed, failed, or could not run with
     the reason, also noted on cases that have never run. ticket_limit is the total in-app tickets the stated costs may add up
     to, by default tickets_needed; a case that states no cost may not spend any. default_actor names the account kind for cases that do not say.
@@ -1603,7 +1604,9 @@ def run_suite_by_actor(workspace_id: str, project: str, suite: str, serial: str,
                'top_up': actors.short_of_tickets(report.get('ticket_balances', []), report['database']),
                'left_out': left_out,
                'confirm_on_phone': [{'title': row['title'], 'why': row['why']} for row in usable if row['status'] == 'check_on_phone'],
-               'plan': [{**group, 'cases': len(group['case_ids'])} for group in plan]}
+               'plan': [{**group, 'cases': len(group['case_ids'])} for group in plan],
+               # Read-only checks; they warn and never block, since the batch also waits for an unplugged phone.
+               'phone': batch.phone_readiness(serial, os.getenv('ADB_PATH') or 'adb')}
     if dry_run:
         return {'dry_run': True, 'execution_started': False, **summary}
     if summary['top_up']:

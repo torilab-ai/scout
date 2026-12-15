@@ -220,12 +220,22 @@ class Sessions:
             try:batch.note_not_run(client,session['workspace_id'],case_id,why)
             except (OSError,ValueError,KeyError,TypeError,AttributeError):continue
 
+    def phone_present(self,session,platform):
+        try:return session['serial'] in connected(platform,getenv('ADB_PATH') or 'adb')
+        except Exception:return False  # A failing device tool means the same as no device.
+
+    def may_have_spent(self,case,run_id):
+        """A stated cost is known; without one, look at what the run really tapped."""
+        if case.get('sandbox'):return False
+        labels=[re.compile(p,re.I) for p in actors.spend_labels(case['app_id'])]
+        steps=(dashboard_jobs.snapshot(run_id) or {}).get('steps',[])
+        return bool(actors.case_conditions(case,[])['spends']) or any(p.search(str(step.get('label') or '')) for p in labels for step in steps)
+
     def wait_for_phone(self,session,platform):
         """True when the device is connected. A batch waits for one that was unplugged and then carries on."""
         deadline=time.monotonic()+PHONE_WAIT_SECONDS
         while True:
-            try:present=session['serial'] in connected(platform,getenv('ADB_PATH') or 'adb')
-            except Exception:present=False  # A failing device tool means the same as no device.
+            present=self.phone_present(session,platform)
             if present or session['_stop'].is_set() or time.monotonic()>=deadline:break
             if not session['waiting_for']:
                 with self.lock:
@@ -253,7 +263,10 @@ class Sessions:
         ready=None  # The group whose account is known to be on the phone; None means check again.
         account_check=None
         relaunch=retry
-        for index,case in queue:
+        queue=list(queue);lost=set()  # Cases already run again once because the phone dropped during them.
+        position=0
+        while position<len(queue):
+            index,case=queue[position];position+=1
             if session['_stop'].is_set():return False
             if keep_going and not self.wait_for_phone(session,case['platform']):
                 if not session['_stop'].is_set():session['stop_reason']='phone_lost'
@@ -323,6 +336,11 @@ class Sessions:
                 except (OSError,ValueError,KeyError):
                     outcome['sync_error']='Result retained locally. Retry sync_run_result for this run.'
             if group and account_switch.may_change_account(job.get('steps',[])):ready=None
+            # A phone that dropped during the case says nothing about the app: wait for it and run the case again, once,
+            # unless it may already have spent tickets.
+            dropped=keep_going and outcome['status']=='Execution error' and case['id'] not in lost and not self.phone_present(session,case['platform'])
+            if dropped:
+                lost.add(case['id']);outcome.update(phone_dropped=True,reason_code='phone_dropped')
             unclean=bool(job.get('cleanup_error') or result.get('cleanup_failed'))
             if job.get('cleanup_error'):
                 outcome['runner_error']=job['cleanup_error']
@@ -341,6 +359,14 @@ class Sessions:
             if keep_going:
                 if unclean:
                     session['stop_reason']='cleanup_failed';return False
+                if dropped:
+                    from .appium_device import release_parked
+                    release_parked(session['serial']);ready=None;relaunch=True
+                    if not self.wait_for_phone(session,case['platform']):
+                        if not session['_stop'].is_set():session['stop_reason']='phone_lost'
+                        return False
+                    if not self.may_have_spent(case,run_id):queue.insert(position,(index,case))
+                    continue
                 relaunch=outcome['status']!='Passed'
                 errors=errors+1 if outcome['status']=='Execution error' else 0
                 if outcome['status']=='Execution error':ready=None
@@ -361,12 +387,7 @@ class Sessions:
         rows={row['case_id']:row for row in session['outcomes']}
         held={i for h in session['held'] for i in h['case_ids']}
         with self.lock:session['held']=[]
-        # A stated cost is known; without a ticket limit an unstated one is not, so look at what the run really tapped.
-        def spent(case):
-            if case.get('sandbox'):return False
-            labels=[re.compile(p,re.I) for p in actors.spend_labels(case['app_id'])]
-            steps=(dashboard_jobs.snapshot(rows[case['id']]['run_id']) or {}).get('steps',[])
-            return bool(actors.case_conditions(case,[])['spends']) or any(p.search(str(step.get('label') or '')) for p in labels for step in steps)
+        spent=lambda case:self.may_have_spent(case,rows[case['id']]['run_id'])
         return [(index,case) for index,case in enumerate(cases) if case['id'] in held or case['id'] in session.get('not_started',{}) or
                 (case['id'] in rows and batch.worth_retrying(rows[case['id']],spent(case)))]
 

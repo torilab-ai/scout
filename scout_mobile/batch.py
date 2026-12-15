@@ -15,6 +15,7 @@ MIN_FREE_BYTES = 2 * 1024 ** 3  # Recordings and screenshots of a long batch; a 
 
 # Plain words for a run that ended without a verdict; the run's own notes carry the detail.
 WHY = {
+    'phone_dropped': 'The phone disconnected during the case (USB). Not rerun because it may have spent tickets.',
     'path_not_reached': 'Scout did not find the way to the screen this case checks.',
     'selector_missing': 'A control in the saved path was not on screen.',
     'model_unsure': 'Scout reached the screen but its AI was not sure enough to judge it.',
@@ -36,6 +37,41 @@ RETRY = frozenset({'path_not_reached', 'selector_missing', 'model_unsure', 'not_
 
 def free_bytes() -> int:
     return shutil.disk_usage(ROOT).free
+
+
+def phone_warnings(state: str, stay_on: str, wakefulness: str, battery: int | None, charging: bool) -> list[str]:
+    """What would stop an unattended Android batch part way: the phone locking, sleeping or going flat."""
+    if state != 'device':
+        return [f'The phone is not ready over USB ({state or "not connected"}). Plug it in, unlock it and allow USB debugging.']
+    warnings = []
+    if stay_on.strip() in {'', '0', 'null'}:
+        warnings.append('The phone may lock during the batch. Turn on Developer options > Stay awake (screen stays on while charging).')
+    if wakefulness and wakefulness != 'Awake':
+        warnings.append('The phone screen is off. Wake and unlock it before starting.')
+    if battery is not None and battery < 30 and not charging:
+        warnings.append(f'The battery is at {battery}% and not charging. Use a cable that charges, or charge it first.')
+    return warnings
+
+
+def phone_readiness(serial: str, adb: str = 'adb') -> list[str]:
+    """Read-only ADB checks of an Android phone before a batch. An unreadable value gives no warning."""
+    import re, subprocess
+
+    def run(*args: str) -> str:
+        try:
+            return subprocess.run([adb, '-s', serial, *args], capture_output=True, text=True, timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            return ''
+    state = run('get-state').strip()
+    if state != 'device':
+        return phone_warnings(state, '', '', None, False)
+    power = run('shell', 'dumpsys', 'power')
+    battery = run('shell', 'dumpsys', 'battery')
+    level = re.search(r'^\s*level: (\d+)', battery, re.M)
+    charging = bool(re.search(r'^\s*(AC|USB|Wireless) powered: true', battery, re.M))
+    wake = re.search(r'mWakefulness=(\w+)', power)
+    return phone_warnings(state, run('shell', 'settings', 'get', 'global', 'stay_on_while_plugged_in'), wake.group(1) if wake else '',
+                          int(level.group(1)) if level else None, charging)
 
 
 def worth_retrying(outcome: dict[str, Any], spends: bool) -> bool:

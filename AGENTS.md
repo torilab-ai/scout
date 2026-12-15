@@ -191,7 +191,7 @@ mobile testing workflow for this repository.
   has no saved path, was not explored, or failed before. Use `run_suite_by_actor` for Twomi Android UAT, and
   `run_test_suite` with `keep_going=true` for other apps and platforms.
 - Do not ask for approval of the accounts or the ticket limit. Run the dry run, then start straight away and report the
-  plan, `fixes` and `left_out` in the same message. `run_suite_by_actor` sets `ticket_limit` to `tickets_needed` and checks
+  plan, `fixes`, `left_out` and any `phone` warnings in the same message. `run_suite_by_actor` sets `ticket_limit` to `tickets_needed` and checks
   each paying account's balance in the UAT database itself. If it returns `stopped_for: tickets`, nothing started: give the
   user its `top_up` lines (account, balance, tickets needed) and ask them to top up. The batch may sign the phone out.
 - After the start, do not stop or ask for a go-ahead until the batch ends. Do not fix cases one at a time while it runs.

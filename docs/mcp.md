@@ -125,6 +125,9 @@ itself (see **Tickets** below). `run_test_suite` takes the `ticket_limit` you pa
   do not fit in what is left of `ticket_limit` are left out with that reason (in `run_test_suite` the limit defaults to 0). During a run, Scout refuses a spending control beyond the case's
   cost. It knows one by a label such as "for 2 tickets", or by the app's patterns in `data-profiles/apps.json`. A spending
   control that matches neither is not recognised, so add its label there.
+- **Phone:** the dry run's `phone` lists read-only warnings that would stop a long batch part way: the phone not ready
+  over USB, the screen off, Developer options > Stay awake off, or a low battery that is not charging. A case cut off by
+  the phone disconnecting is run once more after it is back, unless it may have spent tickets (then the report says why).
 - **Report:** the finished session has `report`, with every case passed, failed, or could not run, grouped by reason. The
   reason is also noted on cases that have never run.
 - **Interrupted:** after a bridge restart, use `resume_session_id` with `run_suite_by_actor` to run only the cases not reached.

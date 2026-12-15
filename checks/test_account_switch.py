@@ -267,6 +267,22 @@ class ActorRunTest(unittest.TestCase):
         self.assertEqual((len(started), session['stop_reason']), (1, 'phone_lost'))
         self.assertEqual(session['report']['could_not_run'][0]['why'], library_sessions.ENDED['phone_lost'])
 
+    def test_a_case_cut_off_by_the_phone_dropping_runs_again_once(self):
+        # At the start and before the first case: present; after the error: gone (the drop), then back.
+        with patch.object(library_sessions, 'PHONE_WAIT_SECONDS', .05):
+            session, started, _, _, _ = self.run_plan([('creator', 'qa_dog', 2)], ['Execution error', 'Passed', 'Passed'], {},
+                                                      phones=[['phone'], ['phone'], [], [], ['phone']] + [['phone']] * 20)
+        self.assertEqual([item['case']['title'] for item in started], ['creator-0', 'creator-0', 'creator-1'])
+        self.assertEqual((session['report']['counts']['passed'], session['outcomes'][0]['first_run_id']), (2, '1'))
+
+    def test_a_case_that_may_have_spent_is_not_run_again_after_a_drop(self):
+        spends = {'creator-0': {'preconditions': 'Signed in. Spends about 1 ticket.'}}
+        with patch.object(library_sessions, 'PHONE_WAIT_SECONDS', .05):
+            session, started, _, _, _ = self.run_plan([('creator', 'qa_dog', 2)], ['Execution error', 'Passed'], {}, edit=spends, ticket_limit=1,
+                                                      phones=[['phone'], ['phone'], [], ['phone']] + [['phone']] * 20)
+        self.assertEqual([item['case']['title'] for item in started], ['creator-0', 'creator-1'])
+        self.assertEqual(session['report']['could_not_run'][0]['why'], batch.WHY['phone_dropped'])
+
     def test_a_nearly_full_disk_is_refused_before_anything_runs(self):
         with patch.object(batch, 'MIN_FREE_BYTES', 10 ** 18), patch.object(batch, 'free_bytes', return_value=0):
             sessions = library_sessions.Sessions()
@@ -289,8 +305,16 @@ class ToolTest(unittest.TestCase):
 
     def call(self, **options):
         with patch.object(mcp_server, '_check_suite', return_value=self.report()), patch.object(mcp_server, '_library_dashboard', return_value=Mock(url='u')), \
-                patch.object(mcp_server, '_bridge_request', return_value={'session_id': 's'}) as bridge:
+                patch.object(mcp_server, '_bridge_request', return_value={'session_id': 's'}) as bridge, \
+                patch.object(batch, 'phone_readiness', return_value=[]):
             return mcp_server.run_suite_by_actor('w', 'P', 'S', 'phone', **options), bridge
+
+    def test_phone_warnings_name_what_would_stop_a_batch(self):
+        self.assertEqual(batch.phone_warnings('device', '3', 'Awake', 80, True), [])
+        self.assertIn('not ready over USB (unauthorized)', batch.phone_warnings('unauthorized', '', '', None, False)[0])
+        warnings = batch.phone_warnings('device', '0', 'Asleep', 12, False)
+        self.assertEqual([w.split('.')[0] for w in warnings], ['The phone may lock during the batch', 'The phone screen is off', 'The battery is at 12% and not charging'])
+        self.assertEqual(batch.phone_warnings('device', '7', '', None, False), [])  # Unreadable values give no warning.
 
     def test_dry_run_starts_nothing(self):
         result, bridge = self.call(ticket_limit=2)
@@ -306,7 +330,8 @@ class ToolTest(unittest.TestCase):
 
     def start(self, balances, database=''):
         with patch.object(mcp_server, '_check_suite', return_value=self.balanced(balances, database)), patch.object(mcp_server, '_library_dashboard', return_value=Mock(url='u')), \
-                patch.object(mcp_server, '_bridge_request', return_value={'session_id': 's'}) as bridge:
+                patch.object(mcp_server, '_bridge_request', return_value={'session_id': 's'}) as bridge, \
+                patch.object(batch, 'phone_readiness', return_value=[]):
             return mcp_server.run_suite_by_actor('w', 'P', 'S', 'phone', dry_run=False, conditions_confirmed=True), bridge
 
     def test_a_batch_the_accounts_can_pay_for_starts_without_asking(self):
