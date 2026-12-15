@@ -9,8 +9,9 @@ be valid once expanded) and expanded when a run or a batch starts, so editing a 
 from its next run. The expanded actions keep their block IDs behind the reference ID ("setup.tap_create"), and the run
 records the block revision and fingerprint it used.
 
-Blocks are local to this machine, like sandbox fixtures: <checkout>/.scout-blocks/<platform>/<package>/<name>/<revision>.json
-(SCOUT_BLOCKS_DIR overrides the folder). Every revision is kept, so a run's recorded revision can be read back.
+Blocks are files in the checkout, tracked by git so the whole team shares them: setup-blocks/<platform>/<package>/<name>/<revision>.json
+(SCOUT_BLOCKS_DIR overrides the folder). Every revision is kept, so a run's recorded revision can be read back. Two people
+saving the same revision on different branches produce the same new file name, which git reports as a conflict.
 """
 from __future__ import annotations
 
@@ -82,7 +83,7 @@ class Block(Strict):
 
 
 def store() -> Path:
-    return Path(os.environ.get('SCOUT_BLOCKS_DIR') or ROOT / '.scout-blocks')
+    return Path(os.environ.get('SCOUT_BLOCKS_DIR') or ROOT / 'setup-blocks')
 
 
 def _folder(platform: str, package: str, name: str) -> Path:

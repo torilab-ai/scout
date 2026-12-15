@@ -796,9 +796,11 @@ platform lacks (for example `BACKGROUND` on iOS) refuses the run. A temporal ass
 `execution.expanded_definition` (what ran, covered by `contract_fingerprint` and `execution-evidence.json`), and
 `execution.blocks`, which records each block's `revision`, `fingerprint`, resolved `params` and expanded action IDs.
 
-Blocks are stored on this machine, like sandbox fixtures, in `.scout-blocks/<platform>/<package>/<name>/<revision>.json`
-in the checkout (`SCOUT_BLOCKS_DIR` changes the folder). Every revision is kept. They are not synced to the dashboard,
-so save them on each machine that runs the cases.
+Blocks are files in the checkout, `setup-blocks/<platform>/<package>/<name>/<revision>.json`, tracked by git so the
+team shares them: commit and push a saved block, and teammates get it on their next pull (`SCOUT_BLOCKS_DIR` points
+somewhere else, for example for private experiments). Every revision is kept. They are not stored in the dashboard. Two
+people who save the same revision on different branches create the same file name, so git reports the clash at merge
+time; keep one and save the other on top of it.
 
 Prefer exact text seen in the run as checkpoints. A `final` classification sees only the
 last screen, so it can't judge a clause such as "shows the old caption". Exact-text

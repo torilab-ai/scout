@@ -4,7 +4,6 @@
 !.env.example
 runner-output/
 .scout-sandbox/
-.scout-blocks/
 # Legacy fixture directory/link retained for historical paths.
 .jev-sandbox/
 __pycache__/

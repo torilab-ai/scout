@@ -1,0 +1,227 @@
+{
+  "schema_version": 1,
+  "name": "create_step2",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Discards any unfinished avatar draft (Account > Switch > Create avatar, Back up to 4 times, Close, Confirm), reopens Create avatar on an empty Step 1, enters the name and Female, and goes to Step 2 of 3 (Look) with the style picked and the description empty. Includes a REQUIRE require_account step: the case needs account_username. From the CA-5567 setup generator (stage step2).",
+  "params": [
+    {
+      "name": "name",
+      "description": "Avatar name typed in Step 1.",
+      "default": "Mio",
+      "choices": []
+    },
+    {
+      "name": "style",
+      "description": "Style picked in Step 2. Realistic is preselected, so it taps nothing; Chibi first swipes the style row.",
+      "default": "Realistic",
+      "choices": [
+        "Realistic",
+        "Anime",
+        "Chibi",
+        "Animal",
+        "3D Game"
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "id": "open_account",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Account"
+      },
+      "appear_ms": 8000,
+      "wait_text": "Follower",
+      "timeout_ms": 10000
+    },
+    {
+      "id": "check_account",
+      "operation": "REQUIRE",
+      "package": "com.torilab.twomi.uat",
+      "require_account": true,
+      "reason": "This setup discards the unfinished avatar draft, so it runs only on the expected test account."
+    },
+    {
+      "id": "open_switch",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Switch"
+      },
+      "appear_ms": 8000,
+      "wait_text": "Manage accounts",
+      "timeout_ms": 10000
+    },
+    {
+      "id": "open_create",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Create avatar"
+      },
+      "appear_ms": 10000,
+      "wait_text": "of 3",
+      "timeout_ms": 15000
+    },
+    {
+      "id": "back_1",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Back"
+      },
+      "optional": true,
+      "timeout_ms": 3000
+    },
+    {
+      "id": "back_2",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Back"
+      },
+      "optional": true,
+      "timeout_ms": 1500
+    },
+    {
+      "id": "back_3",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Back"
+      },
+      "optional": true,
+      "timeout_ms": 1500
+    },
+    {
+      "id": "back_4",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Back"
+      },
+      "optional": true,
+      "timeout_ms": 1500
+    },
+    {
+      "id": "close_create",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Close"
+      },
+      "appear_ms": 5000,
+      "timeout_ms": 8000
+    },
+    {
+      "id": "confirm_discard",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Confirm"
+      },
+      "optional": true,
+      "timeout_ms": 4000
+    },
+    {
+      "id": "reopen_switch",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Switch"
+      },
+      "appear_ms": 8000,
+      "wait_text": "Manage accounts",
+      "timeout_ms": 10000
+    },
+    {
+      "id": "reopen_create",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Create avatar"
+      },
+      "appear_ms": 10000,
+      "wait_text": "of 3",
+      "timeout_ms": 15000
+    },
+    {
+      "id": "on_step1",
+      "operation": "REQUIRE",
+      "package": "com.torilab.twomi.uat",
+      "require_text": "Step 1 of 3",
+      "reason": "The create flow did not open on an empty Step 1.",
+      "timeout_ms": 10000
+    },
+    {
+      "id": "type_name",
+      "operation": "TYPE_TEXT",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "class_name": "android.widget.EditText"
+      },
+      "text": "{{name}}"
+    },
+    {
+      "id": "pick_female",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Female"
+      },
+      "appear_ms": 5000
+    },
+    {
+      "id": "next_to_step2",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Next"
+      },
+      "appear_ms": 5000,
+      "wait_text": "Step 2 of 3",
+      "timeout_ms": 10000
+    },
+    {
+      "id": "reveal_chibi",
+      "operation": "SWIPE",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "3D Game"
+      },
+      "direction": "left",
+      "wait_text": "Chibi",
+      "timeout_ms": 8000,
+      "travel": [
+        0.95,
+        0.05
+      ],
+      "when": {
+        "param": "style",
+        "equals": [
+          "Chibi"
+        ]
+      }
+    },
+    {
+      "id": "pick_style",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "{{style}}"
+      },
+      "appear_ms": 5000,
+      "when": {
+        "param": "style",
+        "not_equals": [
+          "Realistic"
+        ]
+      }
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "83674ab4a96c0e63c619b28ce6a43cc0ff70c9406bae0ac6eb1f116c9efaf4f9",
+  "saved_at": "2026-12-15T09:23:47+00:00"
+}

@@ -299,6 +299,21 @@ class RunRecordTest(BlockStoreCase):
         self.assertEqual((result['blocks'][0]['block'], result['blocks'][0]['revision']), ('continue_on', 1))
 
 
+class SharedBlocksTest(unittest.TestCase):
+    """Blocks committed to setup-blocks/ by any team member must load and match their file names and fingerprints."""
+    def test_committed_blocks_are_valid(self):
+        root = Path(__file__).resolve().parents[1] / 'setup-blocks'
+        for path in sorted(root.glob('*/*/*/*.json')):
+            with self.subTest(block=str(path.relative_to(root))):
+                import json
+                record = json.loads(path.read_text(encoding='utf-8'))
+                block = setup_blocks.validate_block({k: record[k] for k in ('schema_version', 'name', 'platform', 'package', 'description', 'params', 'actions')})
+                platform, package, name = path.parts[-4:-1]
+                self.assertEqual((block['platform'], block['package'], block['name']), (platform, package, name))
+                self.assertEqual(record['revision'], int(path.stem))
+                self.assertEqual(record['fingerprint'], setup_blocks.block_fingerprint(block))
+
+
 class ParameterizeTest(unittest.TestCase):
     def test_observed_values_become_params(self):
         actions = [tap('step_4', 'Anime', wait_text='Anime style for Mio'),

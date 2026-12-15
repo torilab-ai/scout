@@ -651,7 +651,7 @@ def _normalize_case_item(item):
     if package and case.get('app_id') and case['app_id']!=package:
         raise ValueError('Case sets both package and app_id with different values.')
     if package and not case.get('app_id'):case['app_id']=package
-    # A setup block reference must name a saved block with valid params; checked here because blocks are local.
+    # A setup block reference must name a saved block with valid params; checked here because the dashboard cannot read the setup-blocks folder.
     setup_blocks.check_case(case)
     return {**item,'case':case}
 
@@ -805,7 +805,7 @@ def save_setup_block(block: dict[str, Any], expected_revision: int = 0) -> dict[
 
 @mcp.tool()
 def list_setup_blocks(package: str | None = None, platform: Literal['Android', 'iOS'] | None = None) -> dict[str, Any]:
-    """List this machine's setup blocks (latest revision of each), optionally for one app package or platform:
+    """List the setup blocks in this checkout's setup-blocks folder (shared through git), latest revision of each, optionally for one app package or platform:
     name, params, revision, fingerprint and action count. Never executes."""
     return {'blocks': setup_blocks.list_blocks(platform, package)}
 
