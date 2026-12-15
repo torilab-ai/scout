@@ -210,8 +210,12 @@ mobile testing workflow for this repository.
   `allow_consent`, `allow_purchase`, `allow_delete_account`, `allow_transfer` (transfer and
   withdraw) and `allow_store_checkout` default to true because runs target test builds; pass `false`
   when the user wants that action refused. The store payment sheet is confirmed only while it shows a
-  test payment (App Store sandbox or a Google Play test card); a real card is always refused. Use a
+  test payment (App Store sandbox or a Google Play test card); a real card is refused while guards are on. Use a
   disposable named account when a run may delete it or move its balance.
+- Guards are on by default. `SCOUT_GUARDS=off` in `.env` (all runs), or `guards="off"` on
+  `mobile_session_start` (one session), turns off four of them: the store sheet's real-card refusal, the ticket
+  spend limit, the credential-typing refusals and the app boundary. Turn them off only when the user asks, and
+  say so in the report; results record `guards` and a note. The `allow_*` flags above still apply.
   Do not use another controller to
   bypass a blocked action. Report unsupported behavior as a capability gap.
 - Keep credentials in the local provider or `.env`, or pass an account the user gave in the

@@ -142,6 +142,13 @@ lifecycle nodes. These are `locked`. `remove`, `replace`, and
 `SCOUT_DISABLED_NODES` refuse them. A plugin can add checks around a locked node
 but cannot bypass it.
 
+The one switch for guards is `SCOUT_GUARDS` (run option `guards`; `on` by default). With `off`, four guards stop
+refusing actions while their nodes stay in place: the store sheet's real-card refusal, the ticket spend limit
+(`consequential_control_guard`), the credential-typing refusals (`check_text_entry` and the password check in
+`check_action`, and driver `mobile_type` text), and the app boundary (`app_boundary`, the saved path's `Boundary`, and
+the driver's in-app and System UI checks). Consent, purchase, deletion and transfer keep their own `allow_*` flags. The
+no-progress guard and credential redaction are unchanged. `result.json` records `guards`, and its notes say when they were off.
+
 The `decide` node is the replaceable **decision agent** slot. A replacement must
 set `decision`, `op`, `selected`, `public`, and `loop_started`. The decision dict
 carries `operation`, `target`, `confidence`, `model`, `latency_ms`, and `jev` (the
