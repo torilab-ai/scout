@@ -326,6 +326,16 @@ class ChainAndMapTest(BlockStoreCase):
         with self.assertRaisesRegex(ValueError, "needs the param 'avatar_name'"):
             run_setup_block('create_step2', PKG, 'unused-serial', dry_run=True)
 
+    def test_real_run_reaches_the_runner_with_heal_replay(self):
+        # run_setup_block once crashed before the device because _run_case lost its replay argument.
+        save_setup_block(step2_block(), 0)
+        from scout_mobile import mcp_server
+        with mock.patch.object(mcp_server, '_select_device', return_value='phone'), mock.patch.object(mcp_server, 'Agent') as agent, \
+                mock.patch.object(mcp_server, '_drive_mcp_agent', return_value={}), mock.patch.object(mcp_server, '_mcp_agent_response', return_value={'ok': True}), \
+                mock.patch.object(mcp_server, 'load_local_env'):
+            self.assertEqual(run_setup_block('create_step2', PKG, 'phone', shared_params={'avatar_name': 'Mio'}), {'ok': True})
+        self.assertEqual(agent.call_args.args[0].replay, 'heal')
+
     def test_undeclared_param_in_ends_on_text_refused(self):
         with self.assertRaisesRegex(ValueError, "ends_on_text uses the undeclared param 'who'"):
             save_setup_block(simple('first', ends_on_text='Hi {{who}}'), 0)

@@ -263,11 +263,12 @@ def run_mobile_test(
             raise ValueError(f"Set the app package ID on the {case.get('project')} case before running it.")
     if not re.fullmatch(r"[A-Za-z0-9_.-]{3,240}", package):
         raise ValueError("package must be a valid app package or bundle ID.")
-    return _run_case(case, package, platform, serial, max_steps, adb, authorizations, account_username, test_email, test_password)
+    return _run_case(case, package, platform, serial, max_steps, adb, authorizations, account_username, test_email, test_password, replay)
 
 
 def _run_case(case: dict[str, Any], package: str, platform: str, serial: str | None, max_steps: int, adb: str | None,
-              authorizations: dict[str, Any] | None, account_username: str, test_email: str, test_password: str) -> dict[str, Any]:
+              authorizations: dict[str, Any] | None, account_username: str, test_email: str, test_password: str,
+              replay: Literal["heal", "strict"] = "heal") -> dict[str, Any]:
     adb_path = adb or getenv("ADB_PATH") or "adb"
     device_serial = _select_device(adb_path, serial, platform)
     output = ROOT / "runner-output" / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
