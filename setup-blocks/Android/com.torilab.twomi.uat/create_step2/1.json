@@ -6,6 +6,8 @@
   "description": "Types the name, picks Female, goes to Step 2 and picks the style. Realistic is preselected, so it taps nothing; Chibi first swipes the style row. From the CA-5567 setup generator.",
   "starts_from": "An empty Step 1 of 3 of the create avatar flow (create_step1).",
   "ends_on": "Step 2 of 3 (Look) for {{name}}, Female, with {{style}} selected and the description empty.",
+  "ends_on_text": "Step 2 of 3",
+  "after": "create_step1",
   "params": [
     {
       "name": "name",
@@ -94,6 +96,6 @@
     }
   ],
   "revision": 1,
-  "fingerprint": "deba86df301c2997454884b5f7386e4c3d241cd984873011d0fbdbf2f523f6e5",
-  "saved_at": "2026-12-15T09:27:39+00:00"
+  "fingerprint": "bac6576d7de91d84e592e6316e9c03b8e56bd7516056e96423190d42ccbdf38e",
+  "saved_at": "2026-12-15T09:37:02+00:00"
 }

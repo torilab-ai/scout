@@ -6,6 +6,8 @@
   "description": "Confirms the face (\"Yes, that's {{name}}\") and goes to Step 3. From the CA-5567 setup generator.",
   "starts_from": "The finished face previews of {{name}} with Face 1 selected (create_faces).",
   "ends_on": "Step 3 of 3 (Relationship) for {{name}}, Face 1 picked.",
+  "ends_on_text": "Step 3 of 3",
+  "after": "create_faces",
   "params": [
     {
       "name": "name",
@@ -28,6 +30,6 @@
     }
   ],
   "revision": 1,
-  "fingerprint": "f9f02baa79ec8e51b4f36c0bf98cbc57aecb7e2331df08b33b717e06b4cc83b7",
-  "saved_at": "2026-12-15T09:27:39+00:00"
+  "fingerprint": "b291412c56fa042fb6d8971e85c83ff67399930991ab00fd35163d53ec43e979",
+  "saved_at": "2026-12-15T09:37:02+00:00"
 }

@@ -5,7 +5,9 @@
   "package": "com.torilab.twomi.uat",
   "description": "Picks Friend, taps Next and waits up to 30 s for Twomi to write the story. From the CA-5567 setup generator.",
   "starts_from": "Step 3 of 3 (Relationship) (create_step3).",
-  "ends_on": "\"Almost there. Make {{name}} yours\" (Tell her more) with Friend picked and the story written by Twomi.",
+  "ends_on": "\"Almost there. Make <avatar> yours\" (Tell her more) with Friend picked and the story written by Twomi.",
+  "ends_on_text": "Written by Twomi",
+  "after": "create_step3",
   "params": [],
   "actions": [
     {
@@ -38,6 +40,6 @@
     }
   ],
   "revision": 1,
-  "fingerprint": "b38bcc2ae9a7355dcbbe1247138aa669d41070a1c8a5166f2ac52541579a2c89",
-  "saved_at": "2026-12-15T09:27:39+00:00"
+  "fingerprint": "949aee3fc4ea8f642d1bf138fd1863e7c055c03ca2da21b9a18e9cba84e7ee53",
+  "saved_at": "2026-12-15T09:37:02+00:00"
 }

@@ -18,7 +18,7 @@ from scout_mobile.agent import Agent, RunConfig
 from scout_mobile.device import AndroidDevice
 from scout_mobile.execution_runtime import Boundary, Protocol
 from scout_mobile.execution_contract import check_support, validate_execution
-from scout_mobile.mcp_server import _normalize_case_item, get_setup_block, list_setup_blocks, save_setup_block
+from scout_mobile.mcp_server import _normalize_case_item, get_setup_block, list_setup_blocks, run_setup_block, save_setup_block
 
 PKG = 'com.example.synthetic'
 
@@ -30,7 +30,7 @@ def tap(id, text, **kw):
 def step2_block(**changes):
     block = {
         'name': 'create_step2', 'platform': 'Android', 'package': PKG, 'description': 'Open Step 2 with a style picked.',
-        'starts_from': 'Home', 'ends_on': 'Step 2 of 3 with {{style}} picked',
+        'starts_from': 'Home', 'ends_on': 'Step 2 of 3 with {{style}} picked', 'ends_on_text': 'Step 2 of 3',
         'params': [{'name': 'style', 'description': 'Art style', 'default': 'Realistic', 'choices': ['Realistic', 'Anime', 'Chibi']},
                    {'name': 'avatar_name', 'description': 'Name typed in Step 1'}],
         'actions': [
@@ -114,7 +114,7 @@ class BlockValidationTest(unittest.TestCase):
             setup_blocks.validate_block(block)
 
     def test_starts_from_and_ends_on_required(self):
-        for key in ('starts_from', 'ends_on'):
+        for key in ('starts_from', 'ends_on', 'ends_on_text'):
             block = step2_block()
             del block[key]
             with self.assertRaisesRegex(ValueError, key):
@@ -272,7 +272,7 @@ class RunStartExpansionTest(BlockStoreCase):
             check_support(case_with([use(block='gone')]), 'Android', 'appium')
 
     def test_block_feature_unsupported_on_platform_fails_closed(self):
-        ios = step2_block(platform='iOS', params=[], actions=[{'id': 'away', 'operation': 'BACKGROUND', 'package': PKG}])
+        ios = step2_block(platform='iOS', params=[], ends_on='Away', actions=[{'id': 'away', 'operation': 'BACKGROUND', 'package': PKG}])
         save_setup_block(ios, 0)
         with self.assertRaisesRegex(ValueError, 'app_background'):
             check_support(case_with([use()], platform='iOS'), 'iOS', 'appium')
@@ -283,9 +283,57 @@ class RunStartExpansionTest(BlockStoreCase):
             check_support(case_with([use({'avatar_name': 'Mio'})] + own), 'Android', 'appium')
 
 
+def simple(name, after='', text='Ready', **extra):
+    return {'name': name, 'package': PKG, 'after': after, 'starts_from': 'Anywhere', 'ends_on': f'{name} done',
+            'ends_on_text': text, 'actions': [tap('go', name.title())], **extra}
+
+
+class ChainAndMapTest(BlockStoreCase):
+    def test_after_must_exist_and_cannot_loop(self):
+        with self.assertRaisesRegex(ValueError, "No setup block 'first'"):
+            save_setup_block(simple('second', after='first'), 0)
+        save_setup_block(simple('first'), 0)
+        save_setup_block(simple('second', after='first'), 0)
+        save_setup_block(simple('third', after='second'), 0)
+        self.assertEqual(get_setup_block('third', PKG)['chain'], ['first', 'second', 'third'])
+        with self.assertRaisesRegex(ValueError, 'loop'):
+            save_setup_block(simple('first', after='third'), 1)
+
+    def test_map_is_written_on_save_as_a_tree(self):
+        save_setup_block(simple('first'), 0)
+        save_setup_block(simple('second', after='first', params=[{'name': 'who', 'default': 'Mio'}], ends_on_text='Hi {{who}}'), 0)
+        save_setup_block(simple('other'), 0)
+        text = setup_blocks.map_path('Android', PKG).read_text(encoding='utf-8')
+        self.assertEqual(text, setup_blocks.render_map('Android', PKG))
+        self.assertIn('- **first** (rev 1, 1 actions)', text)
+        self.assertIn('  - **second** (rev 1, 1 actions): who=Mio', text)
+        self.assertIn('(checks "Hi {{who}}")', text)
+        self.assertLess(text.index('**first**'), text.index('**other**'))
+
+    def test_run_dry_run_builds_the_chain_and_checks_ends_on_text(self):
+        save_setup_block(step2_block(ends_on_text='Step 2 for {{avatar_name}}'), 0)
+        save_setup_block(simple('pick_more', after='create_step2'), 0)
+        result = run_setup_block('create_step2', PKG, 'unused-serial', shared_params={'avatar_name': 'Mio', 'unrelated': 'x'},
+                                 params={'create_step2': {'style': 'Anime'}}, dry_run=True)
+        self.assertEqual(result['case']['assertion_text'], 'Step 2 for Mio')
+        self.assertEqual(result['case']['execution']['finish'], 'verify')
+        self.assertEqual(result['blocks'][0]['params'], {'style': 'Anime', 'avatar_name': 'Mio'})
+        chained = run_setup_block('pick_more', PKG, 'unused-serial', shared_params={'avatar_name': 'Mio'}, dry_run=True)
+        self.assertEqual([a['id'] for a in chained['case']['execution']['actions']], ['create_step2', 'pick_more'])
+        self.assertEqual(chained['expanded_actions'][-1]['id'], 'pick_more.go')
+        with self.assertRaisesRegex(ValueError, 'not in the chain'):
+            run_setup_block('create_step2', PKG, 'unused-serial', params={'pick_more': {}}, dry_run=True)
+        with self.assertRaisesRegex(ValueError, "needs the param 'avatar_name'"):
+            run_setup_block('create_step2', PKG, 'unused-serial', dry_run=True)
+
+    def test_undeclared_param_in_ends_on_text_refused(self):
+        with self.assertRaisesRegex(ValueError, "ends_on_text uses the undeclared param 'who'"):
+            save_setup_block(simple('first', ends_on_text='Hi {{who}}'), 0)
+
+
 class RunRecordTest(BlockStoreCase):
     def test_trace_uses_prefixed_ids_and_result_records_block_revision(self):
-        save_setup_block({'name': 'continue_on', 'package': PKG, 'starts_from': 'Synthetic', 'ends_on': 'Synthetic', 'actions': [
+        save_setup_block({'name': 'continue_on', 'package': PKG, 'starts_from': 'Synthetic', 'ends_on': 'Synthetic', 'ends_on_text': 'Synthetic', 'actions': [
             {'id': 'cta', 'operation': 'TAP', 'package': PKG, 'selector': {'resource_id': 'app:id/cta'}}]}, 0)
         xml = ('<hierarchy><node text="Synthetic" class="Text" bounds="[0,0][500,60]"/>'
                '<node text="Continue" resource-id="app:id/cta" class="Button" clickable="true" bounds="[20,100][420,180]"/></hierarchy>')
@@ -311,6 +359,14 @@ class RunRecordTest(BlockStoreCase):
 
 class SharedBlocksTest(unittest.TestCase):
     """Blocks committed to setup-blocks/ by any team member must load and match their file names and fingerprints."""
+    def test_committed_maps_match_their_blocks(self):
+        root = Path(__file__).resolve().parents[1] / 'setup-blocks'
+        with mock.patch.dict(os.environ, {'SCOUT_BLOCKS_DIR': str(root)}):
+            for folder in sorted(p for p in root.glob('*/*') if p.is_dir()):
+                with self.subTest(app=str(folder.relative_to(root))):
+                    self.assertEqual((folder / 'MAP.md').read_text(encoding='utf-8'), setup_blocks.render_map(folder.parent.name, folder.name),
+                                     'MAP.md is generated by save_setup_block; save a block again to refresh it.')
+
     def test_committed_blocks_are_valid(self):
         root = Path(__file__).resolve().parents[1] / 'setup-blocks'
         for path in sorted(root.glob('*/*/*/*.json')):
@@ -334,7 +390,7 @@ class ParameterizeTest(unittest.TestCase):
         self.assertEqual(out[1]['text'], '{{avatar_name}}')
         self.assertEqual(actions[0]['selector']['text'], 'Anime')
         self.assertEqual(len(notes), 4)
-        setup_blocks.validate_block({'name': 'pick', 'package': PKG, 'starts_from': 'Step 2', 'ends_on': 'Style picked', 'actions': out,
+        setup_blocks.validate_block({'name': 'pick', 'package': PKG, 'starts_from': 'Step 2', 'ends_on': 'Style picked', 'ends_on_text': 'Step 2', 'actions': out,
                                      'params': [{'name': 'style', 'default': 'Anime'}, {'name': 'avatar_name', 'default': 'Mio'}]})
 
 

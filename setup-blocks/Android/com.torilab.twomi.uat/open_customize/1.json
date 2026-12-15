@@ -6,6 +6,8 @@
   "description": "Opens Account and taps Edit. Has a REQUIRE require_account step, so the case needs account_username. From the CA-5567 setup generator.",
   "starts_from": "Signed in on the test account, any screen with the Account tab.",
   "ends_on": "Customize (INFO, OUTFIT, VOICE tabs) of the signed-in avatar, opened from Account > Edit.",
+  "ends_on_text": "Customize",
+  "after": "",
   "params": [],
   "actions": [
     {
@@ -39,6 +41,6 @@
     }
   ],
   "revision": 1,
-  "fingerprint": "b8dcc953c54f950b931f727e0762a6b13ae78f256b579d4fa0d72eede38972a9",
-  "saved_at": "2026-12-15T09:27:39+00:00"
+  "fingerprint": "cf66ee627a8254ed9430889405c53a5dc0a486486b48954d606447b9b6c3af8d",
+  "saved_at": "2026-12-15T09:37:02+00:00"
 }

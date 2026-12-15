@@ -259,7 +259,11 @@ def run_mobile_test(
             raise ValueError(f"Set the app package ID on the {case.get('project')} case before running it.")
     if not re.fullmatch(r"[A-Za-z0-9_.-]{3,240}", package):
         raise ValueError("package must be a valid app package or bundle ID.")
+    return _run_case(case, package, platform, serial, max_steps, adb, authorizations, account_username, test_email, test_password)
 
+
+def _run_case(case: dict[str, Any], package: str, platform: str, serial: str | None, max_steps: int, adb: str | None,
+              authorizations: dict[str, Any] | None, account_username: str, test_email: str, test_password: str) -> dict[str, Any]:
     adb_path = adb or getenv("ADB_PATH") or "adb"
     device_serial = _select_device(adb_path, serial, platform)
     output = ROOT / "runner-output" / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
@@ -797,7 +801,9 @@ def save_setup_block(block: dict[str, Any], expected_revision: int = 0) -> dict[
     actions:[typed actions as in a case execution, all in the block's package]}. Write {{param}} in an action's text,
     wait_text, require_text, require_absent, reason or selector text; add "when":{"param":..,"equals":[..]} (or
     not_equals) to keep an action only for some values. PURCHASE_ENTRY and USE_BLOCK are not allowed inside a block.
-    starts_from says where it can start and ends_on the screen and state it leaves (both required), so blocks chain.
+    starts_from says where it can start, ends_on the screen and state it leaves and ends_on_text a literal text visible
+    there (all required); after names the block that must run just before it ('' if it starts on its own). Every save
+    rewrites the app's MAP.md next to the blocks.
     expected_revision is 0 for a new block, else the revision you read; every save adds a revision and every case
     that uses the block runs the new one from its next run. Saving identical content changes nothing. Never executes.
     """
@@ -820,11 +826,55 @@ def get_setup_block(name: str, package: str, platform: Literal['Android', 'iOS']
     params to preview the actions a case using those params would run, with their expanded IDs. Never executes."""
     block = setup_blocks.load(platform, package, name, revision)
     if params is None:
-        return {'block': block}
+        return {'block': block, 'chain': setup_blocks.chain(platform, package, name)}
     preview, records = setup_blocks.expand({'schema_version': 2, 'required_capabilities': ['setup_blocks'], 'actions': [
         {'id': 'setup', 'operation': 'USE_BLOCK', 'package': package, 'block': name, 'params': params}]}, platform,
         lambda *_: block)
     return {'block': block, 'expanded_actions': preview['actions'], 'required_capabilities': preview['required_capabilities'], 'expansion': records[0]}
+
+
+def _block_run_case(name: str, package: str, platform: str, params: dict[str, dict[str, str]] | None,
+                    shared_params: dict[str, str] | None, project: str) -> dict[str, Any]:
+    """An unsaved case that runs `name` after its after-chain and passes only when the block's ends_on_text is visible."""
+    names = setup_blocks.chain(platform, package, name)
+    params = params or {}
+    unknown = sorted(set(params) - set(names))
+    if unknown:
+        raise ValueError(f'params names {unknown[0]!r}, which is not in the chain {" -> ".join(names)}.')
+    actions = []
+    for block_name in names:
+        declared = {p['name'] for p in setup_blocks.load(platform, package, block_name)['params']}
+        given = {k: v for k, v in (shared_params or {}).items() if k in declared} | params.get(block_name, {})
+        actions.append({'id': block_name, 'operation': 'USE_BLOCK', 'package': package, 'block': block_name, 'params': given})
+    execution = {'schema_version': 2, 'required_capabilities': ['setup_blocks'], 'actions': actions, 'finish': 'verify', 'timeout_seconds': 900}
+    expanded, records = setup_blocks.expand(execution, platform)
+    target = setup_blocks.load(platform, package, name)
+    values = records[-1]['params']
+    fill = lambda text: setup_blocks.PLACEHOLDER.sub(lambda m: values.get(m.group(1).strip(), m.group(0)), text)
+    return {'id': f'setup-block-{name}', 'revision': 1, 'platform': platform, 'app_id': package, 'project': project,
+            'suite': 'Setup blocks', 'title': f'Setup block: {name}', 'goal': f'Reach {fill(target["ends_on"])}',
+            'steps': 'Run the setup blocks ' + ' -> '.join(names) + '.', 'expected': fill(target['ends_on']),
+            'assertion_text': fill(target['ends_on_text']), 'execution': execution}
+
+
+@mcp.tool()
+def run_setup_block(name: str, package: str, serial: str, platform: Literal['Android', 'iOS'] = 'Android',
+                    params: dict[str, dict[str, str]] | None = None, shared_params: dict[str, str] | None = None,
+                    account_username: str = '', project: str = 'Setup blocks', dry_run: bool = False) -> dict[str, Any]:
+    """Run one setup block on a device as a smoke test, after the blocks its `after` chain needs, and check that the
+    block's ends_on_text is visible at the end: Passed means the saved path still reaches its screen, Failed or Blocked
+    names the action that broke (its ID is <block>.<action>). params maps a block name to its params; shared_params
+    (e.g. {"name": "Mio"}) goes to every block in the chain that declares that param. Pass account_username when a
+    block checks the account. Runs synchronously on the chosen device (pass its serial; never guess between devices),
+    and the run is saved like any MCP run under `project`. dry_run=True returns the case and the expanded actions
+    without touching the device. To check a whole app, call it for every block in list_setup_blocks, leaves first.
+    """
+    case = _block_run_case(name, package, platform, params, shared_params, project)
+    if dry_run:
+        expanded, records = setup_blocks.expand(case['execution'], platform)
+        return {'dry_run': True, 'case': case, 'expanded_actions': expanded['actions'], 'blocks': records}
+    load_local_env()
+    return _run_case(case, package, platform, serial, 40, None, None, account_username, '', '')
 
 
 @mcp.tool()
@@ -834,8 +884,8 @@ def draft_setup_block(exploration_run_id: str, name: str, description: str = '',
     the run, in order, as texts; first_step/last_step keep only that part of the run; params maps a param name to the
     value seen in the run (e.g. {"style": "Anime", "name": "Mio"}), which becomes {{style}} wherever it appears in the
     actions' text. Returns the draft, review notes, unsupported steps and any validation error. Never saves or
-    executes: review it (add REQUIRE steps, waits, defaults and choices, and fill in starts_from and ends_on), then
-    save it with save_setup_block.
+    executes: review it (add REQUIRE steps, waits, defaults and choices; fill in starts_from, ends_on, ends_on_text and
+    after), then save it with save_setup_block.
     """
     drafted = draft_typed_path(exploration_run_id, texts)
     run = json.loads((_run_directory(exploration_run_id) / 'result.json').read_text(encoding='utf-8'))
@@ -852,7 +902,7 @@ def draft_setup_block(exploration_run_id: str, name: str, description: str = '',
     if any(a['package'] != package for a in actions):
         review.append(f'Some steps acted outside {package}; a block acts only in its own package, so remove them.')
     draft = {'schema_version': 1, 'name': name, 'platform': 'Android', 'package': package, 'description': description,
-             'starts_from': '', 'ends_on': '',
+             'starts_from': '', 'ends_on': '', 'ends_on_text': '', 'after': '',
              'params': [{'name': key, 'description': '', 'default': value, 'choices': []} for key, value in literals.items()],
              'actions': actions}
     try:

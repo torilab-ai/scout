@@ -1,23 +1,14 @@
 # Setup blocks
 
 Shared typed setup paths, one folder per block: `<platform>/<package>/<name>/<revision>.json`. Save and read them with
-the Scout MCP tools (`save_setup_block`, `list_setup_blocks`, `get_setup_block`, `draft_setup_block`), not by hand.
+the Scout MCP tools (`save_setup_block`, `list_setup_blocks`, `get_setup_block`, `run_setup_block`, `draft_setup_block`), not by hand.
 Commit and push a saved block so the team gets it. See "Setup blocks" in [docs/mcp.md](../docs/mcp.md).
 
 ## Twomi UAT (`com.torilab.twomi.uat`, Android)
 
 Transcribed from the CA-5567 setup generator, whose typed setup ran in that ticket's cases. Not re-run on a device as blocks yet.
-Each block starts where the one before it ends:
-
-| Block | Params | Ends on |
-| --- | --- | --- |
-| `create_step1` | – | An empty Step 1 of 3; any old draft discarded. Needs `account_username` on the case. |
-| `create_step2` | `name` (Mio), `style` (Realistic, Anime, Chibi, Animal, 3D Game) | Step 2 of 3 with the style picked and the description empty. |
-| `create_faces` | `name` (Mio), `description` (required) | The 4 finished face previews, Face 1 selected. |
-| `create_step3` | `name` (Mio) | Step 3 of 3 (Relationship). |
-| `create_tell_more` | – | "Almost there" (Tell her more) with Friend and the story written by Twomi. |
-| `open_story_sheet` | – | The open story sheet (Try again, Save). |
-| `open_customize` | – | Customize (INFO, OUTFIT, VOICE) from Account > Edit. Needs `account_username`. Starts on its own. |
+The blocks, their params and what each ends on are in the generated [MAP.md](Android/com.torilab.twomi.uat/MAP.md).
+`run_setup_block` runs any of them on a device with the blocks before it.
 
 A case that starts on Step 3 with Anime lists, in order:
 
