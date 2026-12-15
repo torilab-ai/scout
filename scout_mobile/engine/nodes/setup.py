@@ -81,6 +81,7 @@ class LaunchApp(Node):
     def run(self,ctx:RunContext):
         agent=ctx.agent;device=agent.device
         launch_started_ms=agent.elapsed_ms()
+        agent.start_failure_watch()  # before the launch, so a crash on start is in the window
         started=time.perf_counter()
         device.launch(agent.config.package)
         launch_ms=ctx.ms_since(started)

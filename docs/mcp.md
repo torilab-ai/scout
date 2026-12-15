@@ -343,7 +343,7 @@ authentication/connectivity limitations as the existing saved-library tools.
 - export_project_report writes a standalone HTML summary of a project's latest saved runs to `runner-output/reports/`, optionally narrowed by `ticket_key` or `suite`, and returns its path, status counts and the cases needing attention. `return_html=true` also returns the page inline, without screenshots. It never runs a test or changes a verdict.
 - export_run_evidence_bundle returns a ZIP of the run's result, action trace, Jev audit, and screenshots as base64 for one-step sharing. Its response also lists included filenames.
 
-Runs temporarily disable Android autofill and credential providers, and suppress Android 13+ notification prompts while keeping notifications silenced for the test; the original device settings and notification permission are restored afterward. Jev stops before legal/privacy consent actions and returns an inconclusive result until the user explicitly authorizes continuing. Repeated actions that produce no observable screen change are also stopped to prevent control toggles from looping. Results remain in the local runner-output directory. Import result.json into the dashboard to save the run there; the MCP server does not bypass dashboard authentication or write to its hosted database.
+Runs temporarily disable Android autofill and credential providers, and suppress Android 13+ notification prompts while keeping notifications silenced for the test; the original device settings and notification permission are restored afterward. Jev stops before legal/privacy consent actions and returns an inconclusive result until the user explicitly authorizes continuing. Repeated actions that produce no observable screen change are also stopped to prevent control toggles from looping. Every run's result.json also lists the app's crashes and ANRs since launch (`app_failures`, Android, also summarized in the notes) and accessibility lint findings (`accessibility`); both are evidence and never change the status. Results remain in the local runner-output directory. Import result.json into the dashboard to save the run there; the MCP server does not bypass dashboard authentication or write to its hosted database.
 
 Common onboarding rules are screen-driven and package-independent. On a date-of-birth gate, Jev uses one date already selected in the picker, confirms it once, verifies that the form shows the date and an enabled submit control, then submits once. It never invents or cycles through dates. If no date is preselected, the confirmation cannot be verified, or submit is disabled, Jev stops. If submitting also accepts legal terms or privacy consent, the existing explicit-consent guard still applies.
 
@@ -524,6 +524,17 @@ and never open saved run screenshots from disk to choose a step: Scout cannot co
 The result records `tree_reads` and `images_viewed` through Scout (including `get_run_screenshot` on an open session), and the
 dashboard shows both beside the verdict. A design comparison still sends its two images; it is a separate step and is not counted.
 
+**App health in snapshots.** Two fields appear only when there is something to report:
+- `accessibility` (Android and iOS): a lint of the screen. It lists controls with no name (nothing for TalkBack or
+  VoiceOver to read) and touch targets whose shorter side is under 48 dp (Android) or 44 pt (iOS), with counts and
+  up to 8 items (class, id, label, size, bounds). It is reported when the findings differ from the previous
+  snapshot's, so one screen is reported once. Treat the items as leads to confirm, not verdicts: a touch delegate can make a
+  target larger than its bounds. To confirm a visual question, view a screenshot with a `reason`.
+- `app_failures` (Android): crashes and ANRs of the app, read from logcat (`am_crash`/`am_anr` and the crash
+  buffer's stacks), with the kind, the process, a summary and the first stack lines. Scout reads the log when the app
+  is no longer in front or a system "keeps stopping" / "isn't responding" dialog shows, and adds a `warning`.
+  Each failure is reported once. The session's result lists every failure since the launch.
+
 **Withheld screenshots.** `mobile_screenshot` says why a screen is withheld: a focused text field (the
 keyboard can show personal suggestions), a text field after a credential was typed in this session,
 or a credential prompt.
@@ -534,6 +545,9 @@ or a credential prompt.
 - A session allows 200 actions.
 - Evidence is written to `runner-output/<run_id>` like any other run. The status is `Inconclusive`, with reason
   code `exploration_only`, because a host-driven session is exploration evidence, not a verdict.
+- Like every run, the result adds `app_failures` (every crash and ANR of the app since the launch, Android) and an
+  `accessibility` summary when there are findings. Failures also get one sentence in `notes`, and their log lines are
+  appended to `app_logs`, so the dashboard shows them. They never change the status.
 - The typed-path draft records the package each step acted in. Steps in other packages need `external_flows`
   before the path can run. Credential steps are listed as unsupported: start the case signed in and use a
   `REQUIRE` step with `require_account` instead. Review the draft, then save it with
