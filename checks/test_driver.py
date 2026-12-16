@@ -1,6 +1,8 @@
 """Driver-mode contract checks with synthetic screens and a fake device; no connected device or model is used."""
 import hashlib
 import json
+from scout_mobile import execution_runtime
+import time
 import os
 import tempfile
 import unittest
@@ -984,6 +986,19 @@ class DriverBlockTests(DriverTests.__bases__[0]):
         steps = trace if isinstance(trace, list) else trace.get('steps') or trace.get('history')
         self.assertEqual([s.get('block') for s in steps if s.get('action_id')], ['open', 'open', 'step1'])
         self.assertTrue(any(s.get('operation') == 'BLOCK' and s.get('status') == 'Passed' for s in steps))
+        path = ended['typed_path']['execution']
+        self.assertEqual([(x['operation'], x.get('block')) for x in path['actions']], [('USE_BLOCK', 'open'), ('USE_BLOCK', 'step1')])
+        self.assertIn('setup_blocks', path['required_capabilities'])
+
+    def test_an_optional_step_stops_waiting_once_the_screen_is_still(self):
+        self.blocks_dir()
+        self.save('step1', [self.tap('skip', 'Close', optional=True, timeout_ms=10000), self.tap('create', 'Create')])
+        reply, fake = self.start(self.xml_screen('Create', text='Step 1 of 3'))
+        started = time.monotonic()
+        with patch.object(execution_runtime, 'OPTIONAL_QUIET_SECONDS', 0.3):
+            done = driver.call(reply['data']['session_id'], 'block', 'block', 'step1')['data']
+        self.assertLess(time.monotonic() - started, 5)  # not the 10 s timeout
+        self.assertEqual(done['status'], 'Passed', done.get('stopped'))
 
     def test_a_stopped_block_hands_the_screen_back_to_the_host_and_the_session_goes_on(self):
         self.blocks_dir()

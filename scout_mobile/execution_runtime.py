@@ -176,6 +176,9 @@ DISPATCHING={'TAP','LONG_PRESS','BACK','SWIPE','DRAG','TAP_BURST','PURCHASE_ENTR
 SETTLE_POLL_SECONDS=.15
 REUSE_MAX_AGE_SECONDS=.5
 SELECTOR_GRACE_SECONDS=1.0
+# An optional step stops waiting for its control once the screen has stayed the same this long: a dialog that is
+# coming shows while the screen still changes, and a settled screen without it will not grow it (was: the full timeout).
+OPTIONAL_QUIET_SECONDS=2.0
 EVIDENCE_LEVELS={'standard','minimal'}
 
 def ms_since(started:float)->int:return round((time.perf_counter()-started)*1000)
@@ -319,11 +322,14 @@ class Protocol:
             return locate(current,action['selector'],tap=op in {'TAP','TAP_BURST'},gesture=op in {'SWIPE','DRAG'})
         if action['optional'] or action['appear_ms']:
             deadline=time.monotonic()+(action['timeout_ms'] if action['optional'] else action['appear_ms'])/1000
+            quiet_since,seen=time.monotonic(),screen.fingerprint
             while True:
                 try:
                     resolve(screen);break
                 except SelectorMissing:
-                    if time.monotonic()>=deadline:
+                    if screen.fingerprint!=seen:quiet_since,seen=time.monotonic(),screen.fingerprint
+                    quiet=action['optional'] and time.monotonic()-quiet_since>=OPTIONAL_QUIET_SECONDS
+                    if time.monotonic()>=deadline or quiet:
                         if not action['optional']:raise
                         a.history.append({'step':len(a.history),'operation':op,'action_id':action['id'],'skipped':True,'elapsed_ms':a.elapsed_ms()})
                         return screen

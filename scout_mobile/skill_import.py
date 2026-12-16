@@ -367,6 +367,15 @@ def draft_path(trace: list[dict[str, Any]], package: str, texts: list[str] | Non
         operation, label = entry.get('operation'), str(entry.get('label') or '')
         screen = str((entry.get('screen') or {}).get('text') or '')
         step = entry.get('step')
+        if entry.get('block') and operation != 'BLOCK':
+            continue  # replayed by a setup block: the path names the block instead of copying its steps
+        if operation == 'BLOCK':
+            for record in entry.get('blocks') or []:
+                actions.append({'id': record['action_id'], 'operation': 'USE_BLOCK', 'package': record['package'], 'block': record['block'], 'params': record['params']})
+            if entry.get('status') != 'Passed':
+                review.append(f'Step {step}: setup block {label!r} stopped and the rest of its route was done by hand; check the steps after it.')
+            before = screen or before
+            continue
         if entry.get('error'):
             review.append(f'Step {step}: left out {operation} {label!r}, which failed: {entry["error"]}')
             before = screen or before
@@ -448,7 +457,8 @@ def draft_path(trace: list[dict[str, Any]], package: str, texts: list[str] | Non
         review.append(f'{len(pending)} supplied text value(s) had no TYPE_TEXT step.')
     needed = sorted(({'text_entry'} if any(item['operation'] in {'TYPE_TEXT', 'CLEAR_TEXT'} for item in actions) else set())
                     | ({'target_gestures'} if any(item['operation'] == 'SWIPE' for item in actions) else set())
-                    | ({'long_press'} if any(item['operation'] == 'LONG_PRESS' for item in actions) else set()))
+                    | ({'long_press'} if any(item['operation'] == 'LONG_PRESS' for item in actions) else set())
+                    | ({'setup_blocks'} if any(item['operation'] == 'USE_BLOCK' for item in actions) else set()))
     review.append('Add REQUIRE steps for the account and test data this case depends on, then the final checkpoints.')
     return {'execution': {'schema_version': 2, 'required_capabilities': needed, 'actions': actions, 'finish': 'verify', 'timeout_seconds': 300}, 'review': review, 'unsupported': unsupported}
 
