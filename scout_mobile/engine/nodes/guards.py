@@ -8,6 +8,9 @@ from ...safety import (spend_refusal, CREDENTIAL_MANAGER, DATE_OF_BIRTH_GATE, GU
 from ..node import NEXT_STEP, Node, RunContext
 
 ELEMENT_OPS=frozenset({'TAP','TYPE_TEXT','SET_VALUE'})
+# Actions with no element. Some screens ignore them (Back on a finished flow, a swipe at the end of a list).
+SCREEN_OPS=frozenset({'BACK','SWIPE_UP','SWIPE_DOWN'})
+SCREEN_OP_NO_EFFECT_LIMIT=2
 TIP_FADE_SECONDS=3
 
 
@@ -292,7 +295,7 @@ class ConsequentialControlGuard(Node):
 
 class RepeatGuard(Node):
     name='repeat_guard';role='guard';locked=True
-    summary='Stop before repeating an element action that previously produced no screen change.'
+    summary='Stop before repeating an action that produced no screen change: an element action after one try, Back or a swipe after two.'
     requires=('entry','selected')
     def run(self,ctx:RunContext):
         agent=ctx.agent;selected=ctx.selected;op=ctx.op
@@ -300,6 +303,10 @@ class RepeatGuard(Node):
             ctx.entry['blocked_by_safety']='same action repeated without an observable screen change'
             agent.history.append(ctx.entry)
             return ctx.finish('Inconclusive',f'Stopped before repeating {op} on {selected.label!r}; the prior action produced no observable screen change.')
+        if op in SCREEN_OPS and agent.no_effect_count(op,ctx.screen)>=SCREEN_OP_NO_EFFECT_LIMIT:
+            ctx.entry['blocked_by_safety']='same action repeated without an observable screen change'
+            agent.history.append(ctx.entry)
+            return ctx.finish('Inconclusive',f'Stopped before pressing {op} again; it left this screen unchanged {SCREEN_OP_NO_EFFECT_LIMIT} times in a row, so the screen ignores it.')
         return None
 
 

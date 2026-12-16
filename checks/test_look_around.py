@@ -50,6 +50,13 @@ class NamedControlsTest(unittest.TestCase):
 
 
 class MatchingTest(unittest.TestCase):
+    def test_label_split_across_title_and_tab(self):
+        # TC-5567-INF-06: the Customize screen shows its title and the INFO tab as separate items.
+        text = 'Customize · 108 · INFO · OUTFIT · VOICE · Hilarious Dog · Name'
+        self.assertTrue(la.shows(text, [], 'Customize Info'))
+        self.assertFalse(la.shows('Customize · 1 · 2 · 3 · 4 · INFO', [], 'Customize Info'))
+        self.assertFalse(la.shows('Info · Customize', [], 'Customize Info'))
+
     def test_step_wording_matches_the_apps_label(self):
         for wanted, label in [('Bring to life', 'Bring Mio to life · 1 ticket'), ('Next twice to return to Relationship', 'Next'),
                               ('Customize Info of the new avatar', 'Customize Info'), ('Upload photo', 'Upload a photo'),

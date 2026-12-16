@@ -432,6 +432,15 @@ class Agent:
             for prior in reversed(self.history[-5:])
         )
 
+    def no_effect_count(self,operation:str,screen:Screen)->int:
+        """How many times in a row, up to now, `operation` left this very screen unchanged (Back that a screen ignores,
+        a swipe at the end of a list). Any other step in between resets the count."""
+        count=0
+        for prior in reversed(self.history):
+            if prior.get('operation')!=operation or prior.get('before_fingerprint')!=screen.fingerprint or prior.get('after_fingerprint')!=screen.fingerprint:break
+            count+=1
+        return count
+
     def write_result(self,status:str,reason:str,screen:Screen|None)->dict[str,Any]:
         case=self.config.test_case
         if status=='Inconclusive':status,reason,screen=self.look_before_giving_up(status,reason,screen)

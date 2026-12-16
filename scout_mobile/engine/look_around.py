@@ -90,6 +90,9 @@ def named_controls(case: dict[str, Any]) -> list[str]:
     return [label for label, _ in named_steps(case)]
 
 
+SPLIT_LABEL_ITEMS = 4
+
+
 def shows(screen_text: str, labels: list[str], label: str) -> bool:
     """Whether a screen shows `label`, ignoring case and punctuation. Steps add words around a label ('Tap Next twice',
     'Open Customize Info of the new avatar'), so a control or text part the step's words start with also counts."""
@@ -104,7 +107,13 @@ def shows(screen_text: str, labels: list[str], label: str) -> bool:
         return all(word in rest for word in words)
     def qualified(part: str) -> bool:  # 'next twice to return', 'customize info of the new avatar', not 'show me' + '4 more'
         return len(part) >= 3 and wanted.startswith(part + ' ') and bool(_QUALIFIER.match(wanted[len(part) + 1:]))
-    return any(in_order(part) or qualified(part) for part in parts)
+    if any(in_order(part) or qualified(part) for part in parts):return True
+    # A label split across neighbouring items, such as a title and its tab ('Customize · 108 · INFO' for
+    # 'Customize Info'): its words in order within a few consecutive items, the first word starting an item.
+    items = [_norm(part) for part in screen_text.split('·')]
+    items = [item for item in items if item]
+    return len(words) > 1 and any(items[start].split()[:1] == words[:1] and in_order(' '.join(items[start:start + SPLIT_LABEL_ITEMS]))
+                                  for start in range(len(items)))
 
 
 def screen_shows(screen: Screen, label: str) -> bool:
