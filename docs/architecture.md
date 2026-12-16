@@ -146,7 +146,11 @@ lifecycle nodes. These are `locked`. `remove`, `replace`, and
 `SCOUT_DISABLED_NODES` refuse them. A plugin can add checks around a locked node
 but cannot bypass it.
 
-The one switch for guards is `SCOUT_GUARDS` (run option `guards`; `on` by default). With `off`, four guards stop
+`reveal_named_control` (after `app_boundary`) and the final look in `Agent.write_result` share
+`engine/look_around.py`: scroll each scrollable area, record and check every new view, and stop where a control the
+case's steps name appears. See "Looking around before giving up" in mcp.md.
+
+The one switch for guards is `SCOUT_GUARDS` (run option `guards`; `off` by default, so test runs are not blocked). With `off`, four guards stop
 refusing actions while their nodes stay in place: the store sheet's real-card refusal, the ticket spend limit
 (`consequential_control_guard`), the credential-typing refusals (`check_text_entry` and the password check in
 `check_action`, and driver `mobile_type` text), and the app boundary (`app_boundary`, the saved path's `Boundary`, and

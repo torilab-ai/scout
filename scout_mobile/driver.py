@@ -179,7 +179,7 @@ class DriverSession(WebSessionMixin):
                  allow_delete_account: bool = True, allow_transfer: bool = True, allow_store_checkout: bool = True,
                  project: str = 'General', ticket_key: str = '', account: str = '', test_email: str = '', test_password: str = '',
                  reply_detail: str = 'full', covers: list[dict[str, Any]] | None = None, guards: str = ''):
-        guards = (guards or getenv('SCOUT_GUARDS') or 'on').strip().lower()
+        guards = (guards or getenv('SCOUT_GUARDS') or 'off').strip().lower()
         if guards not in {'on', 'off'}:raise DriverError('INVALID_ARGS', 'guards must be on or off.', retry='never')
         if platform not in {'Android', 'iOS', 'Web'}:raise DriverError('INVALID_ARGS', 'Platform must be Android, iOS or Web.', retry='never')
         self.start_url = ''

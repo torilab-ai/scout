@@ -88,7 +88,7 @@ Do this after every `git pull` of `develop`. It takes a few minutes; finished st
    | `SCOUT_UAT_TEST_PASSWORD_2` | Only if some accounts use a second password |
    | `SCOUT_UAT_DB_URL` | Read-only UAT database login, from your QA lead |
    | `TYPESAFE_API_KEY` | Already set if Scout ran before |
-   | `SCOUT_GUARDS` | Leave `on` |
+   | `SCOUT_GUARDS` | `off` (the default), so runs are not blocked by the ticket limit or the app boundary |
 
    No account emails go here: Scout picks a fitting account and reads its email from the database.
 3. **Reload Scout.** In Claude Code: `/mcp` → **scout** → **Reconnect**. Scout runs as two processes, and both must

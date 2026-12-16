@@ -9,6 +9,19 @@ from scout_mobile.engine.nodes.health import AccessibilityAudit, AppFailureWatch
 import test_driver as td
 from test_driver import FakeDevice, PACKAGE, button, screen
 
+
+# These tests check what the guards refuse; guards are off by default, so turn them on here.
+_GUARDS_ON = __import__('unittest.mock', fromlist=['patch']).patch.dict(__import__('os').environ, {'SCOUT_GUARDS': 'on'})
+
+
+def setUpModule():
+    _GUARDS_ON.start()
+
+
+def tearDownModule():
+    _GUARDS_ON.stop()
+
+
 # Pixel-like: 1080x2400 at 420 dpi, so 48 dp = 126 px.
 ANDROID = f'''<hierarchy rotation="0">
   <node class="android.widget.FrameLayout" package="{PACKAGE}" bounds="[0,0][1080,2400]" clickable="false">

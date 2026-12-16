@@ -11,6 +11,19 @@ from scout_mobile import driver
 from scout_mobile.device import DeviceError, Element, Screen
 from scout_mobile.skill_import import draft_path
 
+
+# These tests check what the guards refuse; guards are off by default, so turn them on here.
+_GUARDS_ON = __import__('unittest.mock', fromlist=['patch']).patch.dict(__import__('os').environ, {'SCOUT_GUARDS': 'on'})
+
+
+def setUpModule():
+    _GUARDS_ON.start()
+
+
+def tearDownModule():
+    _GUARDS_ON.stop()
+
+
 PACKAGE = 'com.example.app'
 PNG = b'\x89PNG\r\n\x1a\nfake'
 

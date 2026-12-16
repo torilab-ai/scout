@@ -13,6 +13,19 @@ from scout_mobile.execution_runtime import AccountMismatch, ExecutionBlocked, Ob
 from scout_mobile.skill_import import check_against_run, draft_path, mark_explored, setup_needed
 from scout_mobile.starting_conditions import validate_account_username, validate_starting_conditions
 
+
+# These tests check what the guards refuse; guards are off by default, so turn them on here.
+_GUARDS_ON = __import__('unittest.mock', fromlist=['patch']).patch.dict(__import__('os').environ, {'SCOUT_GUARDS': 'on'})
+
+
+def setUpModule():
+    _GUARDS_ON.start()
+
+
+def tearDownModule():
+    _GUARDS_ON.stop()
+
+
 PKG = 'com.example.synthetic'
 SAVE = '<node class="Button" text="" clickable="{clickable}" enabled="{enabled}" bounds="[20,100][420,180]"><node class="Text" text="Save" bounds="[30,110][400,170]"/></node>'
 BOX = '<node class="android.widget.EditText" text="{value}" clickable="true" bounds="[20,300][420,500]"/>'

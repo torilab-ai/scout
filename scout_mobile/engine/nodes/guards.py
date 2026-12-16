@@ -95,8 +95,31 @@ class LoadingWait(Node):
             if not loading(fresh):
                 ctx.screen=fresh
                 if agent.boundary:agent.boundary.check(agent.device.foreground(),fresh)
-                agent.history.append({'step':ctx.step,'operation':'WAIT','label':'Loading screen','note':'waited for content','waited_ms':int((time.monotonic()-started)*1000),'elapsed_ms':agent.elapsed_ms()})
+                # The settled screen is the result of the work (the face previews, the story): record it and check it
+                # against the checkpoints, or the next action replaces it and the run never shows what the app made.
+                agent.history.append({'step':ctx.step,'operation':'WAIT','label':'Loading screen','note':'waited for content','waited_ms':int((time.monotonic()-started)*1000),'elapsed_ms':agent.elapsed_ms(),
+                                      'screen':agent.public_screen(fresh),'screenshot':agent.screenshot(fresh,ctx.step)})
+                agent.assess_checkpoints(fresh,ctx.step)
                 return None
+        return None
+
+
+class RevealNamedControl(Node):
+    name='reveal_named_control';role='perception'
+    summary='When a control the case\'s steps name is not on screen and never was, scroll the screen\'s areas to find it.'
+    requires=('foreground',)
+    MAX_LOOKS=4
+    def run(self,ctx:RunContext):
+        from ..look_around import look, named_controls, screen_shows, seen_in_run
+        agent=ctx.agent;screen=ctx.screen
+        if screen is None or ctx.foreground!=agent.config.package:return None
+        looked=agent.__dict__.setdefault('_looked_screens',set())
+        if screen.fingerprint in looked or len(looked)>=self.MAX_LOOKS:return None
+        labels=[label for label in named_controls(agent.config.test_case) if not screen_shows(screen,label) and not seen_in_run(agent,label)]
+        if not labels:return None
+        looked.add(screen.fingerprint)
+        found,last=look(agent,screen,ctx.step,want=lambda view:any(screen_shows(view,label) for label in labels),why='look for '+', '.join(labels)[:80])
+        ctx.screen=found or last
         return None
 
 

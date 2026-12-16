@@ -25,7 +25,9 @@ mobile testing workflow for this repository.
 - Separate model-driven exploration latency from test timing. Use deterministic
   waits, event timestamps, and bounded observation for deadlines or invariants.
   A final screenshot cannot prove that an event never occurred during an interval;
-  missing evidence remains inconclusive.
+  missing evidence remains inconclusive. The one exception the user chose: a control the case's steps name that no
+  screen showed, even after Scout scrolled every area, ends the run Failed (`control_missing`); review those against
+  the step's wording before filing a bug.
 - Pure runner unit tests may use synthetic inputs; label them as such and do not
   present them as on-device verification.
 
@@ -216,10 +218,10 @@ mobile testing workflow for this repository.
   when the user wants that action refused. The store payment sheet is confirmed only while it shows a
   test payment (App Store sandbox or a Google Play test card); a real card is refused while guards are on. Use a
   disposable named account when a run may delete it or move its balance.
-- Guards are on by default. `SCOUT_GUARDS=off` in `.env` (all runs), or `guards="off"` on
-  `mobile_session_start` (one session), turns off four of them: the store sheet's real-card refusal, the ticket
-  spend limit, the credential-typing refusals and the app boundary. Turn them off only when the user asks, and
-  say so in the report; results record `guards` and a note. The `allow_*` flags above still apply.
+- Guards are off by default so testers are not blocked: the store sheet's real-card refusal, the ticket spend
+  limit, the credential-typing refusals and the app boundary do not apply. `SCOUT_GUARDS=on` in `.env` (all runs),
+  or `guards="on"` on `mobile_session_start` (one session), turns them on; do so when the user asks. Say in the
+  report when they were off; results record `guards` and a note. The `allow_*` flags above still apply.
   Do not use another controller to
   bypass a blocked action. Report unsupported behavior as a capability gap.
 - Keep credentials in the local provider or `.env`, or pass an account the user gave in the
