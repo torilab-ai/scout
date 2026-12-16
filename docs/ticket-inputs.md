@@ -55,7 +55,7 @@ ticket key. Don't rewrite the cases, and don't edit their file: QC owns it.
 Ask your assistant, for example:
 
 > Import `tc_ca5567_create_avatar_styles_20261204.md` into Scout for Twomi Android UAT, project AI Avatar. Dry run first, then
-> run the whole suite as a batch on my phone.
+> run the whole ticket on my phone.
 
 What happens:
 
@@ -70,11 +70,14 @@ What happens:
    - **contract**: whether the QC repo has an API contract for the ticket, and, under `server_dependent`, the cases whose
      expected result needs server behaviour a real build cannot produce (see below).
 2. **The import itself** (`dry_run=false`).
-3. **Dry run of the batch** (`run_suite_by_actor`). It picks an account for each case from the UAT database, counts the
+3. **Account check** (`check_before_run`, or the batch dry run `run_suite_by_actor`). It picks an account for each case from the UAT database, counts the
    tickets the cases will spend (a step that taps Bring to life counts as one), and checks each balance. Cases that say no
    account use the default one, Creator. Read `left_out`, `top_up` and `logins_missing` here.
-4. **The batch**, straight after the dry run. Expect the first batch of a new ticket to end mostly Inconclusive: the steps
-   come from the spec and were never walked on the phone. Every case that passes saves its path, so the next batch replays it.
+4. **The assistant runs every case in driver mode**, one at a time: it reads the case, walks the setup and steps on the
+   phone, checks each expected result against the saved case, and records the result there. Where the spec's wording
+   differs from the app, it finds the way like a tester would. Each confirmed path is saved, so later unattended batches
+   replay it. A case it cannot run (another account, a photo, a server failure) gets a written reason instead.
+   Ask for an unattended batch only if you want Jev, Scout's decision model, to choose the steps with nobody watching.
 
 Before the batch, fix what the dry run lists:
 

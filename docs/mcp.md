@@ -107,6 +107,9 @@ It checks again after a case that may have changed the account, such as creating
 
 ### Running a batch
 
+Through MCP the assistant runs a ticket's cases itself in driver mode (see AGENTS.md, "Running a ticket or suite"). A batch
+is for runs with no assistant driving, or when the user asks for one; in it Jev, Scout's decision model, chooses the steps.
+
 `run_suite_by_actor` (Twomi Android UAT), or `run_test_suite` with `keep_going=true` (any app or platform), runs a whole suite
 with nobody watching. Nobody needs to approve it. `run_suite_by_actor` picks the accounts and checks their ticket balances
 itself (see **Tickets** below). `run_test_suite` takes the `ticket_limit` you pass.
