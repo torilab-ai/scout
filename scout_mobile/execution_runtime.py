@@ -314,6 +314,10 @@ class Protocol:
         timings['grounding_ms']=ms_since(step_started);timings['reused_observation']=reused
         if package!=action['package']:raise ExecutionBlocked('Action package does not match fresh foreground.')
         op=action['operation'];element=None;destination=None;entry=None
+        if action.get('selector') and '{{account_username}}' in json.dumps(action['selector']).replace(' ',''):
+            # A setup block names the run's own account (e.g. the username that opens the account switcher).
+            if not a.account_username:raise AccountMismatch('This step names the run\'s account, but the run has no account_username.')
+            action={**action,'selector':{k:re.sub(r'\{\{\s*account_username\s*\}\}',a.account_username,v) if isinstance(v,str) else v for k,v in action['selector'].items()}}
         def resolve(current):
             if op=='LONG_PRESS':return locate_press(current,action['selector'],a.platform)
             return locate(current,action['selector'],tap=op in {'TAP','TAP_BURST'},gesture=op in {'SWIPE','DRAG'})

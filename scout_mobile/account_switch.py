@@ -72,7 +72,17 @@ class Switcher:
         return SIGNED_OUT_TEXT in data['text'] and self.ref(data, 'Login') is not None
 
     def on_account(self, data: dict[str, Any]) -> bool:
-        return self.signed_out(data) or (self.ref(data, 'Switch') is not None and self.ref(data, 'More options') is not None)
+        return self.signed_out(data) or (self.ref(data, 'More options') is not None and self.switch_ref(data) is not None)
+
+    def switch_ref(self, data: dict[str, Any]) -> str | None:
+        """What opens the account list on one's own Account page: a "Switch" button (up to 1.21), or from 1.22 the
+        username at the top (shown first, with Edit on the page)."""
+        if (ref := self.ref(data, 'Switch')) is not None:
+            return ref
+        texts = words(data)
+        if texts and self.ref(data, 'Edit') is not None and (ref := self.ref(data, texts[0])) is not None:
+            return ref
+        return None
 
     @staticmethod
     def permission_deny(data: dict[str, Any]) -> str | None:
@@ -145,7 +155,11 @@ class Switcher:
 
     def pick_from_list(self, username: str) -> bool:
         """Choose the account in the app's Switch list, when it is under the login already signed in."""
-        self.tap(self.session.snapshot(), 'Switch')
+        data = self.session.snapshot()
+        ref = self.switch_ref(data)
+        if ref is None:
+            raise SwitchFailed('Nothing on the Account page opens the account list.')
+        self.session.tap(ref)
         try:
             data = self.until(lambda item: 'Manage accounts' in words(item) and any(word.endswith('Followers') for word in words(item)), 8, '')
         except SwitchFailed:

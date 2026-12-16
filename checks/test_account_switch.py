@@ -18,13 +18,13 @@ TABS = ['Home', 'Buddies', 'Create', 'Inbox']
 class FakeApp:
     """Stands in for a driver session: the same snapshot shape, and only the taps the real screens offer."""
 
-    def __init__(self, logins, current=None, password_ok=True, known_email=True, promo=False, tip=False, permission=False, picker=False, stuck=False, kicked=False, agreement=False, consent=True):
+    def __init__(self, logins, current=None, password_ok=True, known_email=True, promo=False, tip=False, permission=False, picker=False, stuck=False, kicked=False, agreement=False, consent=True, new_ui=False):
         # logins: {email: [(name, username), ...]}; current: (email, username) or None when signed out.
         self.logins, self.current, self.password_ok, self.known_email = logins, current, password_ok, known_email
         self.scrolled = 0
         self.package, self.stuck, self.backs, self.launches = PACKAGE, stuck, 0, 0
         self.agent = type('Agent', (), {'config': type('Config', (), {'allow_consent': consent})()})()
-        self.agreed, self.agreement_next = False, False
+        self.agreed, self.agreement_next, self.new_ui = False, False, new_ui
         self.page, self.typed, self.taps, self.email = 'kicked' if kicked else 'agreement' if agreement else 'picker' if picker else 'permission' if permission else 'promo' if promo else 'tip' if tip else 'home', [], [], 'qa'
 
     def view(self):
@@ -36,6 +36,9 @@ class FakeApp:
         if self.page == 'tip':return 'Swipe up to see more · Live TV show', ['Account']
         if self.page == 'home':return 'Short videos · Live TV show', ['Account']
         if self.page == 'account' and not self.current:return 'Log in and start enjoying the world of Twomi!\nYou can also sign up from here. · Login', ['More options', 'Login', *TABS]
+        if self.page == 'account' and self.new_ui:
+            name = next(n for n, u in self.logins[self.current[0]] if u == self.current[1])
+            return f'{self.current[1]} · {name} · 0 · Follower · Edit · Video', [self.current[1], 'More options', 'Edit', *TABS]
         if self.page == 'account':
             name = next(n for n, u in self.logins[self.current[0]] if u == self.current[1])
             return f'0 · Follower · Edit · {name} · {self.current[1]} · Video', ['Switch', 'More options', *TABS]
@@ -84,6 +87,7 @@ class FakeApp:
             if label == 'I Agree':self.agreed = True
             else:self.page = 'home'
             return
+        if self.page == 'account' and self.new_ui and self.current and label == self.current[1]:self.page = 'list';return
         if self.page == 'list' and label in rows:self.current, self.page = (self.current[0], rows[label]), 'home'
         elif self.page == 'confirm' and label == 'OK':self.current, self.page = None, 'home'
         elif self.page == 'email' and label == 'Next':self.page = 'password' if self.known_email else 'code'
@@ -146,6 +150,13 @@ class SwitcherTest(unittest.TestCase):
     def test_agreement_is_never_accepted_without_consent(self):
         with self.assertRaisesRegex(account_switch.SwitchFailed, 'consent is not allowed'):
             Switcher(self.app(('qa', 'qa_dog'), agreement=True, consent=False), False).ensure('qa_dog')
+
+    def test_from_1_22_the_username_opens_the_account_list(self):
+        app = self.app(('qa', 'qa_dog'), new_ui=True)
+        self.assertEqual(Switcher(app, False).ensure('qa_dog'), 'already signed in')
+        app = self.app(('qa', 'qa_dog'), new_ui=True)
+        self.assertEqual(Switcher(app, False).ensure('qa_cat'), 'picked in the Switch list')
+        self.assertIn('qa_dog', app.taps)  # the username at the top, not a Switch button
 
     def test_same_login_uses_the_switch_list_without_a_password(self):
         app = self.app(('qa', 'qa_dog'))
