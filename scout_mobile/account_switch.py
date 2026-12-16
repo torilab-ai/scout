@@ -20,6 +20,8 @@ from .safety import SWIPE_INSTRUCTION
 SUPPORTED = {'com.torilab.twomi.uat'}
 CHUNK = 10  # The database lookup takes at most this many usernames at once (actors.MAX_ACCOUNTS).
 SIGNED_OUT_TEXT = 'Log in and start enjoying'
+NEW_LOGIN_TEXT = 'We Detected a New Login'  # signed in on another phone, or after a reinstall
+AGREEMENT_TEXT = 'User Agreement and Consent'  # a fresh install's first screen
 # After one of these, a case may have left another account, or none, selected.
 CHANGES_ACCOUNT = re.compile(r'\b(?:log ?out|log ?in|sign ?out|sign ?in|switch|manage accounts|delete account|create avatar|to life)\b', re.I)
 
@@ -91,10 +93,23 @@ class Switcher:
         backs = 0
         for _ in range(8):
             data = self.until(lambda item: self.on_account(item) or self.permission_deny(item) is not None or self.elsewhere(item)
+                              or NEW_LOGIN_TEXT in item['text'] or AGREEMENT_TEXT in item['text']
                               or any(self.ref(item, label) for label in ('Account', 'Close', 'Close sheet')),
                               15, 'The app did not show its Account tab.')
             if self.on_account(data):
                 return data
+            # Signed in on another phone (or after a reinstall): the app asks to log in again. OK leaves it signed out.
+            if NEW_LOGIN_TEXT in data['text'] and self.ref(data, 'OK'):
+                self.tap(data, 'OK')
+                continue
+            # A fresh install opens on the app's own user agreement. Accept it only while consent is allowed.
+            if AGREEMENT_TEXT in data['text'] and self.ref(data, 'I Agree'):
+                if not self.session.agent.config.allow_consent:
+                    raise SwitchFailed('The app shows its user agreement and consent is not allowed for this run.')
+                self.tap(data, 'I Agree')
+                self.tap(self.until(lambda item: self.ref(item, 'Start') and any(e.get('label') == 'Start' and 'TAP' in e['actions'] for e in item['elements']),
+                                    8, 'Start did not become available after I Agree.'), 'Start')
+                continue
             # A case can leave a system permission dialog (microphone, photos) over the app. Denying grants nothing.
             if (deny := self.permission_deny(data)) is not None:
                 self.session.tap(deny)

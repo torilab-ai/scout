@@ -18,14 +18,18 @@ TABS = ['Home', 'Buddies', 'Create', 'Inbox']
 class FakeApp:
     """Stands in for a driver session: the same snapshot shape, and only the taps the real screens offer."""
 
-    def __init__(self, logins, current=None, password_ok=True, known_email=True, promo=False, tip=False, permission=False, picker=False, stuck=False):
+    def __init__(self, logins, current=None, password_ok=True, known_email=True, promo=False, tip=False, permission=False, picker=False, stuck=False, kicked=False, agreement=False, consent=True):
         # logins: {email: [(name, username), ...]}; current: (email, username) or None when signed out.
         self.logins, self.current, self.password_ok, self.known_email = logins, current, password_ok, known_email
         self.scrolled = 0
         self.package, self.stuck, self.backs, self.launches = PACKAGE, stuck, 0, 0
-        self.page, self.typed, self.taps, self.email = 'picker' if picker else 'permission' if permission else 'promo' if promo else 'tip' if tip else 'home', [], [], 'qa'
+        self.agent = type('Agent', (), {'config': type('Config', (), {'allow_consent': consent})()})()
+        self.agreed, self.agreement_next = False, False
+        self.page, self.typed, self.taps, self.email = 'kicked' if kicked else 'agreement' if agreement else 'picker' if picker else 'permission' if permission else 'promo' if promo else 'tip' if tip else 'home', [], [], 'qa'
 
     def view(self):
+        if self.page == 'kicked':return 'We Detected a New Login · Your account was accessed from another device. · OK · Login', ['OK', 'Login']
+        if self.page == 'agreement':return 'User Agreement and Consent · By checking the I Agree box · I Agree · Start', ['I Agree', *(['Start'] if self.agreed else [])]
         if self.page == 'picker':return 'Select a photo · Recent · Downloads', ['Recent', 'Downloads']
         if self.page == 'permission':return 'Allow Twomi DEV to record audio? · While using the app · Only this time · Don\u2019t allow', ['While using the app', 'Only this time', 'Don\u2019t allow']
         if self.page == 'promo':return 'Winter Memories', ['Close']
@@ -75,6 +79,11 @@ class FakeApp:
         assert label in self.view()[1] and self.page != 'tip', (self.page, label)
         self.taps.append(label)
         rows = dict(self.logins[self.current[0]]) if self.current else {}
+        if self.page == 'kicked' and label == 'OK':self.current, self.page = None, 'agreement' if self.agreement_next else 'home';return
+        if self.page == 'agreement':
+            if label == 'I Agree':self.agreed = True
+            else:self.page = 'home'
+            return
         if self.page == 'list' and label in rows:self.current, self.page = (self.current[0], rows[label]), 'home'
         elif self.page == 'confirm' and label == 'OK':self.current, self.page = None, 'home'
         elif self.page == 'email' and label == 'Next':self.page = 'password' if self.known_email else 'code'
@@ -126,6 +135,17 @@ class SwitcherTest(unittest.TestCase):
 
     def test_swipe_up_tip_is_followed_before_tapping(self):
         self.assertEqual(Switcher(self.app(('qa', 'qa_dog'), tip=True), False).ensure('qa_dog'), 'already signed in')
+
+    def test_new_login_dialog_and_agreement_after_a_reinstall(self):
+        app = self.app(None, kicked=True)
+        app.agreement_next = True
+        self.assertEqual(Switcher(app, True).ensure('qa_dog'), 'signed in')
+        self.assertEqual(app.taps[:3], ['OK', 'I Agree', 'Start'])
+        self.assertEqual(app.current, ('qa', 'qa_dog'))
+
+    def test_agreement_is_never_accepted_without_consent(self):
+        with self.assertRaisesRegex(account_switch.SwitchFailed, 'consent is not allowed'):
+            Switcher(self.app(('qa', 'qa_dog'), agreement=True, consent=False), False).ensure('qa_dog')
 
     def test_same_login_uses_the_switch_list_without_a_password(self):
         app = self.app(('qa', 'qa_dog'))
