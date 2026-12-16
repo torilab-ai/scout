@@ -30,6 +30,8 @@ from .execution_contract import (ACTION_ID, BLOCK_NAME, ID, PACKAGE, PARAM_NAME,
                                  action_features, fingerprint, validate_execution)
 
 PLACEHOLDER = re.compile(r'\{\{\s*([^{}\s]*)\s*\}\}')
+# Filled when the action runs, from the run itself, never declared: the username the run checks (require_account).
+RUN_VALUES = frozenset({'account_username'})
 # Params may appear only in text an action matches or types; never in operations, packages or numbers.
 TEXT_FIELDS = ('text', 'wait_text', 'require_text', 'require_absent', 'reason', 'only_if_text')
 SELECTOR_FIELDS = ('selector', 'destination')
@@ -130,7 +132,7 @@ def _texts(action: dict[str, Any]):
 
 def _substitute(action: dict[str, Any], values: dict[str, str]) -> dict[str, Any]:
     out = copy.deepcopy(action)
-    fill = lambda text: PLACEHOLDER.sub(lambda m: values[m.group(1).strip()], text)
+    fill = lambda text: PLACEHOLDER.sub(lambda m: m.group(0) if m.group(1).strip() in RUN_VALUES and m.group(1).strip() not in values else values[m.group(1).strip()], text)
     for key in TEXT_FIELDS:
         if isinstance(out.get(key), str):
             out[key] = fill(out[key])
@@ -186,7 +188,9 @@ def validate_block(value: Any) -> dict[str, Any]:
                 continue
             if path[0] not in TEXT_FIELDS + SELECTOR_FIELDS:
                 raise BlockError(f'{where}: params may appear only in text, wait_text, require_text, require_absent, reason and selectors, not in {".".join(path)}.')
-            unknown = sorted(set(names) - set(params))
+            if set(names) & RUN_VALUES and path[0] not in SELECTOR_FIELDS:
+                raise BlockError(f'{where}: {{{{account_username}}}} may appear only in a selector.')
+            unknown = sorted(set(names) - set(params) - RUN_VALUES)
             if unknown:
                 raise BlockError(f'{where}: undeclared param {unknown[0]!r}.')
             used.update(names)

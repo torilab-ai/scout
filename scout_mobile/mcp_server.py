@@ -896,8 +896,15 @@ def list_setup_blocks(package: str | None = None, platform: Literal['Android', '
     """List the setup blocks in this checkout's setup-blocks folder (shared through git), latest revision of each:
     name, starts_from, ends_on, params, revision, fingerprint and action count. Filter by app package, platform, or
     query (text in the name, description, starts_from or ends_on, e.g. "Step 3"). Check here before exploring a path
-    to a screen: chain blocks whose ends_on matches the next block's starts_from. Never executes."""
-    return {'blocks': setup_blocks.list_blocks(platform, package, query)}
+    to a screen: chain blocks whose ends_on matches the next block's starts_from. With a package, `app_notes` is that
+    app's NOTES.md beside its blocks: what earlier runs learned about its screens, waits and builds (read it before
+    driving the app, and add what your run teaches). Never executes."""
+    reply: dict[str, Any] = {'blocks': setup_blocks.list_blocks(platform, package, query)}
+    if package:
+        notes = [setup_blocks.store() / plat / package / 'NOTES.md' for plat in ([platform] if platform else ['Android', 'iOS'])]
+        found = [path for path in notes if path.is_file()]
+        if found:reply['app_notes'] = found[0].read_text()[:20000]
+    return reply
 
 
 @mcp.tool()

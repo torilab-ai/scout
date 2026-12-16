@@ -168,6 +168,26 @@ class StoreTest(BlockStoreCase):
         self.assertEqual(len(list_setup_blocks(query='step 2 OF 3')['blocks']), 1)
         self.assertEqual(list_setup_blocks(query='Customize')['blocks'], [])
 
+    def test_a_block_may_name_the_runs_account_in_a_selector_only(self):
+        from scout_mobile import setup_blocks
+        tap = {'id': 'switch', 'operation': 'TAP', 'package': PKG, 'selector': {'text': '{{account_username}}'}, 'wait_text': 'Followers'}
+        block = {'name': 'open_list', 'platform': 'Android', 'package': PKG, 'starts_from': 'Account', 'ends_on': 'list',
+                 'ends_on_text': 'Followers', 'after': '', 'params': [], 'actions': [tap]}
+        save_setup_block(block, 0)
+        expanded, _ = setup_blocks.expand({'schema_version': 2, 'required_capabilities': ['setup_blocks'], 'actions': [
+            {'id': 's', 'operation': 'USE_BLOCK', 'package': PKG, 'block': 'open_list', 'params': {}}]}, 'Android')
+        self.assertEqual(expanded['actions'][0]['selector']['text'], '{{account_username}}')  # filled in when it runs
+        with self.assertRaisesRegex(Exception, 'only in a selector'):
+            save_setup_block({**block, 'name': 'bad_one', 'actions': [{**tap, 'wait_text': '{{account_username}}'}]}, 0)
+
+    def test_app_notes_come_with_the_apps_blocks(self):
+        save_setup_block(step2_block(), 0)
+        self.assertNotIn('app_notes', list_setup_blocks(package=PKG))
+        (Path(self.folder.name) / 'Android' / PKG / 'NOTES.md').write_text('Faces take about 40 s.')
+        self.assertEqual(list_setup_blocks(package=PKG)['app_notes'], 'Faces take about 40 s.')
+        self.assertEqual([b['name'] for b in list_setup_blocks(package=PKG)['blocks']], ['create_step2'])
+        self.assertNotIn('app_notes', list_setup_blocks())
+
     def test_missing_block_and_revision(self):
         with self.assertRaisesRegex(ValueError, 'No setup block'):
             setup_blocks.load('Android', PKG, 'create_step2')
