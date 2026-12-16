@@ -18,6 +18,10 @@ from the app.
 - Signing an account in needs the UAT database (VPN on): Scout reads the login email there and matches one of the
   shared `SCOUT_UAT_TEST_PASSWORD*` passwords to the stored hash.
 
+- Account page from 1.22.0: no Switch button. The username at the top ("hilarious_dog ⌄") opens "Switch account
+  profile"; blocks name it as `{{account_username}}`. On the Account page itself the Account tab is missing from the
+  tree (Home, Buddies, Create, Inbox only); from any other screen the bottom bar has an "Account" tab.
+
 ## Create avatar flow (CA-5567, 1.22.0)
 - Account > Switch > "Create avatar": disabled for about 2 s until the profile list loads. The app may reopen inside
   an unfinished draft with no Account tab; `create_step1` (revision 6) backs out of it and discards it.
