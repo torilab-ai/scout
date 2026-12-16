@@ -548,6 +548,20 @@ class DriverTests(unittest.TestCase):
             driver.screenshot(reply['data']['session_id'])
         self.assertIn('text field has focus', raised.exception.message)
 
+    def test_a_focused_field_is_captured_once_the_keyboard_is_closed(self):
+        reply, fake = self.start(screen(field('Ask anything', focused=True)))
+        keyboard = {'up': True}
+        fake.keyboard_shown = lambda: keyboard['up']
+        fake.hide_keyboard = lambda field=None: (fake.calls.append(('hide_keyboard',)), keyboard.update(up=False))
+        name, _ = driver.screenshot(reply['data']['session_id'])
+        self.assertTrue(name.endswith('.png'))
+        self.assertIn(('hide_keyboard',), fake.calls)
+        # Unknown keyboard state: still withheld, and nothing is sent to the device.
+        reply, fake = self.start(screen(field('Ask anything', focused=True)), serial='fake-2')
+        fake.keyboard_shown = lambda: None
+        with self.assertRaises(driver.DriverError):driver.screenshot(reply['data']['session_id'])
+        self.assertNotIn(('hide_keyboard',), fake.calls)
+
     def result_of(self, session):
         ended = driver.end(session)['data']
         return ended, json.loads((self.root / 'runner-output' / ended['run_id'] / 'result.json').read_text())
@@ -604,7 +618,13 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(code('a', 'text_present', 'High', case_id=self.CASE), 'INVALID_ARGS')
         self.assertEqual(code('a', '', case_id='other'), 'INVALID_ARGS')
         self.assertEqual(code('missing', '', case_id=self.CASE), 'INVALID_ARGS')
-        self.assertEqual(code('ai', '', case_id=self.CASE), 'UNSUPPORTED_ACTION')
+        ai = driver.call(session, 'check', 'check', 'ai', '', case_id=self.CASE)['data']
+        self.assertEqual(ai['verdict'], 'needs_review')
+        review = lambda verdict='satisfied', reason='The card shows the expected story tag.':driver.call(session, 'review_check', 'review_check', self.CASE, 'ai', verdict, reason)
+        self.assertEqual(review()['error']['code'], 'NOT_VIEWED')
+        driver.note_image_viewed(ai['run_id'], ai['screenshot'])
+        self.assertEqual(review(reason='ok')['error']['code'], 'INVALID_ARGS')
+        self.assertEqual(review()['data']['judged_by'], 'assistant')
         self.assertEqual(code('gone', '', case_id=self.CASE), 'INVALID_ARGS')
         self.assertTrue(driver.call(session, 'check', 'check', 'gone', '', case_id=self.CASE, context_text='Highlight')['ok'])
         # The session's own check of the same text does not count for the case.
@@ -612,7 +632,20 @@ class DriverTests(unittest.TestCase):
         ended, saved = self.covered(session)
         self.assertEqual(ended['covered_cases'][0]['status'], 'Inconclusive')
         verdicts = {item['id']: item['verdict'] for item in saved['covered_cases'][0]['checkpoint_results']}
-        self.assertEqual(verdicts, {'a': 'not_reached', 'ai': 'not_reached', 'gone': 'satisfied'})
+        self.assertEqual(verdicts, {'a': 'not_reached', 'ai': 'satisfied', 'gone': 'satisfied'})
+        self.assertIn('Judged by the assistant from screenshots, not by Scout: ai', saved['covered_cases'][0]['notes'])
+
+    def test_described_checkpoint_is_reviewed_never_judged_by_a_model(self):
+        reply, _ = self.start(screen(button('Save'), text='Almost there'), covers=[self.cover(self.point('ai', 'The story card shows', 'classification'))])
+        session = reply['data']['session_id']
+        wrong = driver.call(session, 'check', 'check', 'ai', '', case_id=self.CASE, context_text='Make Mio yours')['data']
+        self.assertEqual(wrong['verdict'], 'not_observable')
+        # Nothing was kept for review on the wrong screen.
+        self.assertEqual(driver.call(session, 'review_check', 'review_check', self.CASE, 'ai', 'satisfied', 'The story card is shown.')['error']['code'], 'INVALID_ARGS')
+        kept = driver.call(session, 'check', 'check', 'ai', '', case_id=self.CASE)['data']
+        self.assertEqual(kept['verdict'], 'needs_review')
+        # Unreviewed, the case cannot pass.
+        self.assertEqual(self.covered(session)[0]['covered_cases'][0]['status'], 'Inconclusive')
 
     def test_covered_case_without_checks_gets_no_result(self):
         reply, _ = self.start(screen(button('Save')), covers=[self.cover(self.point('a', 'Highlight'))])

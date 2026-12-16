@@ -107,6 +107,9 @@ It checks again after a case that may have changed the account, such as creating
 
 ### Running a batch
 
+Through MCP the assistant runs a ticket's cases itself in driver mode (see AGENTS.md, "Running a ticket or suite"). A batch
+is for runs with no assistant driving, or when the user asks for one; in it Jev, Scout's decision model, chooses the steps.
+
 `run_suite_by_actor` (Twomi Android UAT), or `run_test_suite` with `keep_going=true` (any app or platform), runs a whole suite
 with nobody watching. Nobody needs to approve it. `run_suite_by_actor` picks the accounts and checks their ticket balances
 itself (see **Tickets** below). `run_test_suite` takes the `ticket_limit` you pass.
@@ -393,9 +396,10 @@ snapshot-and-ref design of agent-desktop.
 | `mobile_type` with `keep_keyboard=true` | Leaves the keyboard open after typing (opening it if needed), for apps that show Send only while the keyboard is open. The default closes it. Screenshots stay withheld while a field has focus. |
 | `mobile_swipe` with `text` | Swipes inside the nearest scrollable area around that visible text (exact match), such as a chat whose messages are not controls. Refused when the text is missing, not in a scrollable area, or in more than one. The typed-path draft leaves it out for you to add by hand. |
 | `mobile_wait` | Polls until `text` appears or `absent_text` disappears. Use it instead of sleeping. On a `TIMEOUT` error it also returns the last snapshot. |
-| `mobile_check` | Scout judges one condition on a fresh screen (`text_present`, `text_absent` or `control_state`) and records it as a checkpoint. No model is used. |
+| `mobile_check` | Scout judges one condition on a fresh screen (`text_present`, `text_absent`, `text_matches`, `control_state`, `time_label`) and records it as a checkpoint. No model is used. A saved case's described (`classification`) checkpoint comes back `needs_review` with that step's screenshot. |
+| `review_check` | Record the assistant's verdict on a `needs_review` checkpoint from its screenshot, after opening it with `get_run_screenshot` (else `NOT_VIEWED`). Labelled `judged_by: assistant` on the case, the dashboard and the result note. |
 | `mobile_block` | Replays a saved setup block, after its `after` chain, inside the session: Scout runs the typed actions with no model choosing steps, and every action is recorded in the session's run with the block it came from. `Passed` when the block's `ends_on_text` is on screen; `Stopped` names the action that broke (`<block>.<action>`), and the host carries on from the current screen (no hand-off to Jev in a driver session). Also a `mobile_batch` step `{"op": "block", ...}`. At most 10 per session. With `resume=true` it starts after the furthest block whose end text is on screen, when the last replay on this device ran it with the same params. During a replay Scout moves on as soon as the next step's control is on the changed screen. |
-| `mobile_batch` | Runs up to 20 steps in one call, each guarded and recorded like a single call. Stops at the first failure or when `until_text` appears. Returns only the final screen; a `read` step adds the text of the screen it is on to the results, so a batch can pass through screens you must judge. Any step may carry `expect_text` (and `expect_ms`): it runs only once that text shows, otherwise the batch stops there and returns that screen. |
+| `mobile_batch` | Runs up to 20 steps in one call, each guarded and recorded like a single call. Stops at the first failure or when `until_text` appears. Returns only the final screen, so end a batch at a screen you still have to read. |
 | `mobile_screenshot` | Saves the screen as evidence and returns its filename, following the same privacy policy as runs. `view=true` with a `reason` (1–200 characters) also returns the image. |
 | `mobile_session_end` | Writes `result.json` and `trace.json`, releases the device, and returns a typed-path draft (Android or iOS). |
 | `mobile_list_sessions` | Lists the active sessions. |
@@ -793,7 +797,8 @@ thumbnails). Scout looks for them by scrolling, for any app:
   new view. A full checkpoint pass then passes the run.
 - **Still not found:** if a control the steps name was never shown by any screen of the run, the run ends **Failed**
   with `control_missing`, naming the control. Only with evidence the run got to that control's step: the saved path
-  (setup) replayed to the end, and the checks of every earlier step passed (QC cases number checks like steps,
+  (setup) replayed to the end, and the checks of every earlier step passed, with at least one such check (so a control
+  in a case's first step never fails the run by itself) (QC cases number checks like steps,
   `expected_1` is step 1; otherwise every required during-run check must have passed). It applies to the first named
   control the run never saw, since later ones may sit on a screen only it opens. A run that went another way stays
   Inconclusive. While running, Scout looks only for the next named control it has not seen yet.

@@ -63,12 +63,15 @@ INSTRUCTIONS = (
     'Sheets link (sheet_url). Always convert '
     'them with import_generated_test_cases, dry run first; never map them by hand. Report held and rejected rows to the '
     'user, and the dry run\'s contract.server_dependent rows: their sandbox drafts come from the ticket\'s API contract '
-    '(get_ticket_contract) and need a human review before save_sandbox_scenario. To run a ticket, run its whole suite as one batch (run_suite_by_actor for Twomi Android UAT, else '
-    'run_test_suite with keep_going=true). Read get_test_case_template before authoring any other case. '
+    '(get_ticket_contract) and need a human review before save_sandbox_scenario. To run a ticket or suite, drive every one of its cases yourself in '
+    'driver mode, one case at a time: mobile_session_start with case_ids=[case], check its checkpoints with mobile_check '
+    'case_id, mobile_session_end; record_not_run_reason for a case that cannot run. Jev chooses steps only in runs '
+    'started without an assistant: use run_suite_by_actor / run_test_suite (batches) only when the user asks for an '
+    'unattended run. Read get_test_case_template before authoring any other case. '
     'Driver mode is the default way to explore and verify on a device: mobile_session_start, act on snapshot refs, '
     'record expectations with mobile_check, then mobile_session_end. Decide from the UI tree each reply returns; do not take '
-    'a screenshot after an action, view one only for a visual question, and never open saved run screenshots to choose a step. Use run_mobile_test_from_prompt only when the user '
-    'asks for an unattended prompt run, and run_test_case / run_test_suite for saved cases.'
+    'a screenshot after an action, view one only for a visual question, and never open saved run screenshots to choose a step. Use run_mobile_test_from_prompt, run_test_case or '
+    'run_test_suite only when the user asks for an unattended run.'
 )
 STANDARD = {
     'version': 1,

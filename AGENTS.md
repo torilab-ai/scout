@@ -75,7 +75,13 @@ mobile testing workflow for this repository.
   what the ticket expects with `mobile_check` (Scout judges it, with `context_text`
   for the right screen); the session then ends Passed, Failed or Inconclusive from
   those checks. To test a saved case by hand, pass its ID in `case_ids` and check its own checkpoints with
-  `mobile_check` `case_id`, so the result is recorded on that case. For a session that already
+  `mobile_check` `case_id`, so the result is recorded on that case. A described (`classification`) checkpoint is never
+  judged by a model in driver mode: the check comes back `needs_review` with that step's screenshot. Open it with
+  `get_run_screenshot`, then record your verdict with `review_check`, saying what the image shows; it is labelled as the
+  assistant's on the case and the dashboard. Choose `not_observable` when the image cannot settle it (a transition, an
+  order of screens). After a case got through, make it reliable for everyone: replace each checkpoint the screen's text
+  proves with an exact-text or `control_state` checkpoint seen in that run (`mark_generated_case_explored`, keeping
+  every acceptance criterion covered), and keep only visual ones described. For a session that already
   ended, use `record_session_on_case`. When a saved case cannot be run, say why with
   `record_not_run_reason`; never leave it unexplained. Reach a case's first step with `mobile_block` (a saved setup
   block, replayed inside the session with no model choosing steps) rather than tapping through the route; if it stops,
@@ -96,9 +102,8 @@ mobile testing workflow for this repository.
 - Convert `generate-test-cases` output (`cases.csv`) and QC team test case lists (their `tc_*.md`, the same table as a
   `.csv`, or a Google Sheets link as `sheet_url`) only with `import_generated_test_cases`, dry run first, and never
   map them by hand. Report
-  their held, rejected and `setup_required` rows. Then run the whole suite as a batch (below): a first
-  passing run saves the case's path by itself. Explore by hand only the cases the batch could not
-  finish: turn the confirmed path into a typed execution with `draft_typed_path`, then record it with
+  their held, rejected and `setup_required` rows. Then run the whole suite (see "Running a ticket or suite"). For each
+  case that got through: turn the confirmed path into a typed execution with `draft_typed_path`, then record it with
   `mark_generated_case_explored`, including starting conditions and `control_state` or
   exact-text checkpoints observed in that run.
 - Enforce a case's account and test data instead of leaving them in preconditions. Use
@@ -128,8 +133,8 @@ mobile testing workflow for this repository.
 - Execute exported cases with `run_mobile_test`. For existing saved cases,
   discover the workspace with `list_test_workspaces`, find cases or suites,
   then read `get_test_case` and relevant history. Use `run_test_case` or
-  `run_test_suite` instead of recreating saved cases from prompts; run a whole suite
-  as a batch (see "Running a batch"). Review suite
+  `run_test_suite` instead of recreating saved cases from prompts when the user asks for an unattended
+  run; otherwise drive them (see "Running a ticket or suite"). Review suite
   ordering and pass `expected_revision` where supported to pin reviewed work.
 - Saved case, suite, and matrix runs are asynchronous. Use their `session_id`
   for `get_run_progress`, `stop_run`, and `enter_text(run_id=session_id, ...)`.
@@ -204,24 +209,37 @@ mobile testing workflow for this repository.
   avatar style is a condition on the case. Show the dry run and save only after the user approves.
 - `ready` means the account fits, not that the case's steps are right. Confirm `check_on_phone` items on the device.
 
-## Running a batch
+## Running a ticket or suite
 
-- When asked to run a suite or ticket, run all of its cases. Never hand-pick a few, and never leave a case out because it
-  has no saved path, was not explored, or failed before. Use `run_suite_by_actor` for Twomi Android UAT, and
-  `run_test_suite` with `keep_going=true` for other apps and platforms.
-- Do not ask for approval of the accounts or the ticket limit. Run the dry run, then start straight away and report the
-  plan, `fixes`, `left_out` and any `phone` warnings in the same message. `run_suite_by_actor` sets `ticket_limit` to `tickets_needed` and checks
-  each paying account's balance in the UAT database itself. If it returns `stopped_for: tickets`, nothing started: give the
-  user its `top_up` lines (account, balance, tickets needed) and ask them to top up. The batch may sign the phone out.
-- After the start, do not stop or ask for a go-ahead until the batch ends. Do not fix cases one at a time while it runs.
-  Ask mid-run only when an account runs out of tickets, to use an account the dry run did not pick, or to do something
-  irreversible that is not part of the suite.
-- The batch sets a problem case aside and goes on, waits for an unplugged phone, and tries unclear cases once more. If it was
-  interrupted, continue with `resume_session_id` and the tickets still left of the limit.
-- Report from the session's `report`: passed, failed, and could not run grouped by reason. Every case needs one of these
-  endings. Report accounts, data and tickets as setup problems, not app bugs.
-- Then fix shared causes, not single cases, and rerun only the affected cases with `case_ids`, once. Give the user what is left
-  as one list instead of starting another round of repairs.
+- Through MCP the assistant runs the test, not Jev. When asked to run a ticket or suite, drive every one of its cases
+  yourself in driver mode, one case at a time on the phone: `get_test_case`, then `mobile_session_start` with
+  `case_ids=[case]`, the setup (its `USE_BLOCK` setup blocks, `get_setup_block`) and the case's steps, `mobile_check`
+  `case_id` for each checkpoint on the screen where it should hold, then `mobile_session_end`. A helper agent per case
+  keeps the context small; give it the app facts already learned (screens, hidden controls, waits).
+- Run all of its cases. Never hand-pick a few, and never leave a case out because it has no saved path, was not
+  explored, or failed before. Do not ask for approval to start or between cases.
+- A case that cannot run (an account or data it needs, a photo, a server failure only a fixture can produce, a second
+  device) gets `record_not_run_reason`. Never fake a check to get past it.
+- Save each confirmed path with `draft_typed_path` and `mark_generated_case_explored`, so unattended runs replay it.
+- Report passed, failed, and could not run grouped by reason. Every case needs one of these endings. Report accounts,
+  data and tickets as setup problems, not app bugs. Review a `Failed` against the step's wording before filing a bug.
+- Fix shared causes, not single cases.
+
+## Unattended batches (only when the user asks)
+
+Jev, Scout's decision model, chooses the steps in runs started without an assistant: the dashboard, the CLI, or a
+batch the user asks for. Then:
+
+- Use `run_suite_by_actor` for Twomi Android UAT, and `run_test_suite` with `keep_going=true` for other apps and
+  platforms. Run the dry run, then start straight away and report the plan, `fixes`, `left_out` and any `phone`
+  warnings. `run_suite_by_actor` sets `ticket_limit` to `tickets_needed` and checks each paying account's balance in the
+  UAT database itself. If it returns `stopped_for: tickets`, nothing started: give the user its `top_up` lines
+  (account, balance, tickets needed) and ask them to top up. The batch may sign the phone out.
+- After the start, do not stop or ask for a go-ahead until the batch ends. Ask mid-run only when an account runs out of
+  tickets, to use an account the dry run did not pick, or to do something irreversible that is not part of the suite.
+- The batch sets a problem case aside and goes on, waits for an unplugged phone, and tries unclear cases once more. If it
+  was interrupted, continue with `resume_session_id` and the tickets still left of the limit.
+- Report from the session's `report`, then rerun only the affected cases with `case_ids`, once.
 
 ## Guards, diagnosis, and evidence
 

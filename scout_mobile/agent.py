@@ -244,8 +244,9 @@ class Agent:
         if self.platform!='Android' and not self.device.capture_safe(screen):return None
         # Once credentials are used, capture only screens with no input fields or visible account values.
         if known_credential_prompt(screen.text) or any(secret in screen.xml for secret in self.secrets):return None
-        # A focused credential field may show unrelated personal suggestions in the keyboard before typing.
-        if any(e.focused and e.sensitive for e in screen.elements):return None
+        # A focused text field may show unrelated personal suggestions in the keyboard. Captured only once the device
+        # says the keyboard is down; an unknown keyboard state still withholds the screen.
+        if any(e.focused and e.sensitive for e in screen.elements) and getattr(self.device,'keyboard_shown',lambda:None)() is not False:return None
         # Avoid capturing transition/loading frames with an empty accessibility tree after login input.
         if self.credential_used and not screen.text.strip() and not screen.elements:return None
         if self.credential_used and (any(e.role=='textbox' for e in screen.elements) or EMAIL_VALUE.search(screen.text)):
@@ -431,6 +432,15 @@ class Agent:
             and prior.get('after_fingerprint')==screen.fingerprint
             for prior in reversed(self.history[-5:])
         )
+
+    def no_effect_count(self,operation:str,screen:Screen)->int:
+        """How many times in a row, up to now, `operation` left this very screen unchanged (Back that a screen ignores,
+        a swipe at the end of a list). Any other step in between resets the count."""
+        count=0
+        for prior in reversed(self.history):
+            if prior.get('operation')!=operation or prior.get('before_fingerprint')!=screen.fingerprint or prior.get('after_fingerprint')!=screen.fingerprint:break
+            count+=1
+        return count
 
     def write_result(self,status:str,reason:str,screen:Screen|None)->dict[str,Any]:
         case=self.config.test_case

@@ -2317,7 +2317,7 @@ def get_run_screenshot(run_id: str, filename: str) -> Image:
     if directory.parent != root or path.parent != directory or not path.is_file():
         raise ValueError("Screenshot not found.")
     from . import driver
-    driver.note_image_viewed(run_id)
+    driver.note_image_viewed(run_id, filename)
     return Image(data=path.read_bytes(), format="png")
 
 
@@ -2592,7 +2592,9 @@ def mobile_check(session_id: str, id: str, method: Literal['text_present', 'text
                  context_text: str = '', timeout_ms: int = 0, poll_ms: int = 250, near_text: str = '', since: str = '',
                  rules: list[dict[str, Any]] | None = None, tolerance_s: int = 2, case_id: str = '') -> dict[str, Any]:
     """Have Scout judge one condition on a fresh screen and record it as a checkpoint: satisfied, violated or
-    not_observable. No model is used.
+    not_observable. No model is used. A saved case's described (classification) checkpoint, checked with case_id on the
+    screen where it should hold, comes back needs_review with that step's screenshot: open it with get_run_screenshot,
+    then record your verdict with review_check (labelled as the assistant's).
     - text_present / text_absent: case-insensitive substring of the screen text (control labels are not screen text).
     - text_matches: case-insensitive regular expression in `expected`, for formats whose value varies (\\d{2}-\\d{2}).
     - control_state: the one control labeled exactly `expected` is in `state`. absent: no control has that label, alone or
@@ -2611,6 +2613,17 @@ def mobile_check(session_id: str, id: str, method: Literal['text_present', 'text
     from . import driver
     return driver.call(session_id, 'check', 'check', id, method or '', expected, state, required, context_text, timeout_ms, poll_ms,
                        near_text, since, rules, tolerance_s, case_id)
+
+
+@mcp.tool()
+def review_check(session_id: str, case_id: str, id: str, verdict: Literal['satisfied', 'violated', 'not_observable'], reason: str) -> dict[str, Any]:
+    """Record your verdict on a saved case's described (classification) checkpoint from the screenshot Scout kept when
+    you checked it with mobile_check case_id (verdict needs_review). Open that screenshot with get_run_screenshot
+    first, or this is refused (NOT_VIEWED). Say what the image shows that settles it. The verdict is labelled
+    judged_by=assistant on the case, the dashboard and the result note, never as Scout's or a human's. Judge only
+    what the image shows; choose not_observable when it cannot settle the expectation (a transition, a count over time)."""
+    from . import driver
+    return driver.call(session_id, 'review_check', 'review_check', case_id, id, verdict, reason)
 
 
 @mcp.tool()

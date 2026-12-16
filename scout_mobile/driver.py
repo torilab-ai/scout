@@ -302,6 +302,8 @@ class DriverSession(WebSessionMixin):
         self.ended: dict[str, Any] | None = None
         self.tree_reads = 0  # replies that gave the host the UI tree
         self.images_viewed = 0  # images the host asked to see
+        self.viewed_screenshots: set[str] = set()  # this session's step screenshots the host opened
+        self.reviewable: dict[tuple[str, str], dict[str, Any]] = {}  # (case, checkpoint) -> the CHECK entry kept for review
         self.leased = False
         self.blocks_run = 0
         self.clock: dict[str, Any] = {}
@@ -389,13 +391,18 @@ class DriverSession(WebSessionMixin):
             if not case['verdicts']:continue
             results = []
             for checkpoint in case['checkpoints']:
-                reason = ('A driver session makes no AI judgement, so it cannot check this.' if checkpoint['method'] == 'classification'
-                          else 'This session did not check it.')
-                results.append(case['verdicts'].get(checkpoint['id']) or {**checkpoint, 'verdict': 'not_reached', 'confidence': 0.0, 'reason': reason,
-                                                                         'evidence_steps': [], 'observed': ''})
+                reason = ('Not reviewed: check it with mobile_check case_id and record a verdict from its screenshot with review_check.'
+                          if checkpoint['method'] == 'classification' else 'This session did not check it.')
+                kept = case['verdicts'].get(checkpoint['id'])
+                if kept and kept['verdict'] == 'needs_review':  # checked but never reviewed: proves nothing either way
+                    kept = {**kept, 'verdict': 'not_observable', 'reason': 'Kept for review (screenshot ' + str(kept.get('screenshot')) + ') but no verdict was recorded with review_check.'}
+                results.append(kept or {**checkpoint, 'verdict': 'not_reached', 'confidence': 0.0, 'reason': reason,
+                                        'evidence_steps': [], 'observed': ''})
             required = [item['verdict'] for item in results if item['required']]
             status = 'Failed' if 'violated' in required else 'Passed' if required and set(required) == {'satisfied'} else 'Inconclusive'
+            reviewed = [item['id'] for item in results if item.get('judged_by') == 'assistant']
             note = (f'Driver session {self.run_id}: the host chose the actions; Scout checked this case\'s own checkpoints (v{case["revision"]}).'
+                    + (f' Judged by the assistant from screenshots, not by Scout: {", ".join(reviewed)}.' if reviewed else '')
                     + (' The case\'s starting conditions were not checked by Scout.' if case.get('has_starting_conditions') else ''))
             found.append({'case_id': case['id'], 'workspace_id': case['workspace_id'], 'revision': case['revision'], 'title': case['title'],
                           'status': status, 'notes': note, 'checkpoint_results': results})
@@ -946,6 +953,8 @@ class DriverSession(WebSessionMixin):
               context_text: str = '', timeout_ms: int = 0, poll_ms: int = 250, near_text: str = '', since: str = '',
               rules: list[dict[str, Any]] | None = None, tolerance_s: int = 2, case_id: str = '') -> dict[str, Any]:
         """Scout judges one condition on a fresh screen and records it as a checkpoint verdict. No model is used.
+        A saved case's classification checkpoint (a described expectation) is not judged: Scout keeps the screen and
+        its screenshot as needs_review, and the host records its verdict from that image with review_check.
 
         text_present / text_absent: case-insensitive substring of the screen text (control labels are not screen text).
         text_matches: a case-insensitive regular expression searched in the screen text.
@@ -961,6 +970,8 @@ class DriverSession(WebSessionMixin):
         if case_id:
             case, checkpoint = self._covered_checkpoint(case_id, check_id, method, expected, state, context_text, near_text, since, rules)
             method, expected, state, required = checkpoint['method'], checkpoint['expected'], checkpoint.get('state'), checkpoint['required']
+        if checkpoint is not None and method == 'classification':
+            return self._capture_for_review(case_id, case, checkpoint, context_text)
         spec = self._check_spec(check_id, method, expected, state, required, context_text, near_text, since, rules, tolerance_s)
         if not 0 <= timeout_ms <= 30000 or not 50 <= poll_ms <= 5000:
             raise DriverError('INVALID_ARGS', 'timeout_ms must be 0–30000 and poll_ms 50–5000.', retry='never')
@@ -1006,6 +1017,75 @@ class DriverSession(WebSessionMixin):
         if labels is not None:reply['accepted_labels'] = labels
         return reply
 
+    def _capture_for_review(self, case_id: str, case: dict[str, Any], checkpoint: dict[str, Any], context_text: str) -> dict[str, Any]:
+        """A saved case's described checkpoint is never judged by a model in a driver session. Scout keeps the screen and
+        its screenshot as evidence and marks the checkpoint needs_review; the host opens that screenshot
+        (get_run_screenshot) and records its own verdict with review_check, labelled as the assistant's."""
+        screen, foreground = self._keyboard_down_for_evidence(*self._fresh())
+        now = self._device_time()
+        text = self.agent.redact(screen.text)
+        if not self._in_app(foreground, screen):
+            verdict, reason = 'not_observable', 'The target app was not in front, so there is nothing to review.'
+        elif context_text and context_text.casefold() not in text.casefold():
+            verdict, reason = 'not_observable', f'The context text {context_text!r} was not on screen, so this is not the screen the check is about.'
+        else:
+            verdict, reason = 'needs_review', 'Described expectation: open this step\'s screenshot and record your verdict with review_check.'
+        entry = self._record({'operation': 'CHECK', 'check_id': checkpoint['id'], 'method': 'classification', 'verdict': verdict,
+                              'label': self.agent.redact(checkpoint['expected'])[:200], 'case_id': case_id}, screen, screen)
+        self.agent.flush_screenshots(raise_errors=False)  # the host opens it before the next action
+        attempts = case['verdicts'].get(checkpoint['id'], {}).get('attempts', 0) + 1
+        case['verdicts'][checkpoint['id']] = {**checkpoint, 'verdict': verdict, 'confidence': 0.0, 'reason': reason,
+                                              'evidence_steps': [entry['step']], 'observed': text[:2000], 'attempts': attempts,
+                                              'screenshot': entry['screenshot']}
+        if verdict == 'needs_review':self.reviewable[(case_id, checkpoint['id'])] = entry
+        left = [item['id'] for item in case['checkpoints'] if item['required'] and case['verdicts'].get(item['id'], {}).get('verdict') != 'satisfied']
+        return {'id': checkpoint['id'], 'case_id': case_id, 'verdict': verdict, 'reason': reason, 'attempts': attempts, 'step': entry['step'],
+                'required_left': left, 'device_time': now, 'run_id': self.run_id, 'screenshot': entry['screenshot'], 'expected': checkpoint['expected'],
+                'next': ('get_run_screenshot(run_id, screenshot), then review_check(session_id, case_id, id, verdict, reason)'
+                         if verdict == 'needs_review' else 'Reach the screen the expectation is about, then check again.'),
+                'snapshot': self._reply_snapshot(self.last_snapshot, self._take(screen, foreground))}
+
+    def _keyboard_down_for_evidence(self, screen, foreground):
+        """A screen with a focused text field is captured only with the keyboard down (its suggestions can be personal).
+        When the device says the keyboard is up, close it (Back closes only the keyboard while it is up) and read again;
+        the step is recorded. The text typed so far stays in the field."""
+        if self.platform != 'Android' or not any(e.focused and e.sensitive for e in screen.elements):return screen, foreground
+        shown = getattr(self.device, 'keyboard_shown', lambda: None)()
+        if shown is not True:return screen, foreground
+        self.device.hide_keyboard()
+        after, foreground = self._fresh()
+        self.agent.history.append({'step': len(self.agent.history), 'driver': True, 'operation': 'HIDE_KEYBOARD', 'note': 'keyboard closed so the screen can be kept as evidence',
+                                   'elapsed_ms': self.agent.elapsed_ms(), 'screenshot': None, 'after_fingerprint': after.fingerprint})
+        return after, foreground
+
+    def review_check(self, case_id: str, check_id: str, verdict: str, reason: str) -> dict[str, Any]:
+        """Record the host's verdict on a described checkpoint from the screenshot Scout kept for it. Only after that
+        screenshot was opened in this session; the verdict is labelled judged_by=assistant everywhere it is shown."""
+        if self.ended is not None:raise DriverError('SESSION_ENDED', 'This session has ended.', 'Start a new session.', retry='never')
+        bad = lambda message: DriverError('INVALID_ARGS', message, retry='never')
+        case = self.covers.get(case_id)
+        if case is None:raise bad('This session does not cover that case.')
+        entry = self.reviewable.get((case_id, check_id))
+        if entry is None:raise bad('Check this checkpoint with mobile_check case_id first; Scout keeps the screen to review.')
+        if verdict not in {'satisfied', 'violated', 'not_observable'}:raise bad('verdict must be satisfied, violated or not_observable.')
+        reason = (reason or '').strip()
+        if len(reason) < 15:raise bad('Say what the screenshot shows that settles it (at least 15 characters).')
+        if entry['screenshot'] not in self.viewed_screenshots:
+            raise DriverError('NOT_VIEWED', 'Open the screenshot first: a verdict on a described expectation must come from the image.',
+                              f'get_run_screenshot(run_id="{self.run_id}", filename="{entry["screenshot"]}")', retry='never')
+        checkpoint = next(item for item in case['checkpoints'] if item['id'] == check_id)
+        record = {**checkpoint, 'verdict': verdict, 'confidence': 1.0 if verdict != 'not_observable' else 0.0,
+                  'reason': 'Assistant review of the step ' + str(entry['step']) + ' screenshot (' + entry['screenshot'] + '): ' + self.agent.redact(reason)[:600],
+                  'evidence_steps': [entry['step']], 'observed': case['verdicts'][check_id].get('observed', ''),
+                  'attempts': case['verdicts'][check_id].get('attempts', 1), 'screenshot': entry['screenshot'], 'judged_by': 'assistant'}
+        case['verdicts'][check_id] = record
+        self.agent.history.append({'step': len(self.agent.history), 'driver': True, 'operation': 'REVIEW', 'check_id': check_id, 'case_id': case_id,
+                                   'verdict': verdict, 'judged_by': 'assistant', 'evidence_step': entry['step'], 'screenshot': None,
+                                   'label': self.agent.redact(reason)[:200], 'elapsed_ms': self.agent.elapsed_ms()})
+        self.agent._save_partial_trace()
+        left = [item['id'] for item in case['checkpoints'] if item['required'] and case['verdicts'].get(item['id'], {}).get('verdict') != 'satisfied']
+        return {'id': check_id, 'case_id': case_id, 'verdict': verdict, 'judged_by': 'assistant', 'evidence_step': entry['step'], 'required_left': left}
+
     def _covered_checkpoint(self, case_id, check_id, method, expected, state, context_text, near_text, since, rules):
         """The pinned case and its checkpoint. The case says what to look for; the host only says when to look."""
         bad = lambda message: DriverError('INVALID_ARGS', message, retry='never')
@@ -1013,9 +1093,6 @@ class DriverSession(WebSessionMixin):
         if case is None:raise bad('This session does not cover that case; pass it in case_ids when starting the session.')
         checkpoint = next((item for item in case['checkpoints'] if item['id'] == check_id), None)
         if checkpoint is None:raise bad(f'The case has no checkpoint {check_id!r}. It has: ' + ', '.join(item['id'] for item in case['checkpoints']) + '.')
-        if checkpoint['method'] == 'classification':
-            raise DriverError('UNSUPPORTED_ACTION', 'That checkpoint needs an AI judgement, which a driver session does not make.',
-                              'Give the case an exact text or control_state checkpoint, or run the saved case.', retry='never')
         if (method and method != checkpoint['method']) or (expected and expected.strip() != checkpoint['expected']) or (state and state != checkpoint.get('state')):
             raise bad('The check differs from the saved case. Leave method, expected and state out; Scout takes them from the case.')
         if near_text or since or rules is not None:raise bad('near_text, since and rules do not apply to a saved case\'s checkpoint.')
@@ -1410,12 +1487,12 @@ class DriverSession(WebSessionMixin):
             raise DriverError('INVALID_ARGS', 'view=true needs a reason of 1-200 characters: what the UI tree cannot tell you.',
                               'Decide from the snapshot in the last reply. Ask for the image only for a visual question.', retry='never')
         if self.ended is not None:raise DriverError('SESSION_ENDED', 'This session has ended.', 'Start a new session.', retry='never')
-        screen, _ = self._fresh()
+        screen, _ = self._keyboard_down_for_evidence(*self._fresh())
         step = len(self.agent.history)
         name = self.agent.screenshot(screen, step)
         if name is None:
             if any(e.focused and e.sensitive for e in screen.elements):
-                why, hint = 'a text field has focus, and the keyboard can show personal suggestions', 'Move focus off the field (close the sheet or keyboard), then retry.'
+                why, hint = 'a text field has focus and the keyboard could not be confirmed closed (its suggestions can be personal)', 'Move focus off the field (close the sheet or keyboard), then retry.'
             elif self.agent.credential_used:
                 why, hint = 'a credential was typed in this session, and this screen shows a text field or an email address', 'Start a new session after signing in to capture screens with text fields.'
             else:
@@ -1502,11 +1579,13 @@ def screenshot(session_id: str, view: bool = False, reason: str = '') -> tuple[s
         return session.screenshot(view, reason)
 
 
-def note_image_viewed(run_id: str) -> None:
+def note_image_viewed(run_id: str, filename: str = '') -> None:
     """Count an image of an open session that the host opened another way (get_run_screenshot)."""
     with _REGISTRY:session = next((s for s in _SESSIONS.values() if s.run_id == run_id), None)
     if session is not None:
-        with session.lock:session.images_viewed += 1
+        with session.lock:
+            session.images_viewed += 1
+            if filename:session.viewed_screenshots.add(filename)
 
 
 def end(session_id: str) -> dict[str, Any]:
