@@ -75,7 +75,13 @@ mobile testing workflow for this repository.
   what the ticket expects with `mobile_check` (Scout judges it, with `context_text`
   for the right screen); the session then ends Passed, Failed or Inconclusive from
   those checks. To test a saved case by hand, pass its ID in `case_ids` and check its own checkpoints with
-  `mobile_check` `case_id`, so the result is recorded on that case. For a session that already
+  `mobile_check` `case_id`, so the result is recorded on that case. A described (`classification`) checkpoint is never
+  judged by a model in driver mode: the check comes back `needs_review` with that step's screenshot. Open it with
+  `get_run_screenshot`, then record your verdict with `review_check`, saying what the image shows; it is labelled as the
+  assistant's on the case and the dashboard. Choose `not_observable` when the image cannot settle it (a transition, an
+  order of screens). After a case got through, make it reliable for everyone: replace each checkpoint the screen's text
+  proves with an exact-text or `control_state` checkpoint seen in that run (`mark_generated_case_explored`, keeping
+  every acceptance criterion covered), and keep only visual ones described. For a session that already
   ended, use `record_session_on_case`. When a saved case cannot be run, say why with
   `record_not_run_reason`; never leave it unexplained. Use `mobile_batch` for repetitive steps such as swiping until a text
   appears.

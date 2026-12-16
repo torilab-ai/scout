@@ -27,8 +27,7 @@ from threading import Lock, RLock
 from typing import Any, Callable
 
 from .agent import Agent, RunConfig
-from .checkpoints import CONTROL_STATES, MAX_ELEMENTS, STATES_TEXT, control_state, evaluate as evaluate_checkpoints
-from .model import ModelError
+from .checkpoints import CONTROL_STATES, STATES_TEXT, control_state
 from .config import ROOT, getenv, named_account
 from .device import INPUT_LIMIT, TOUCH_MARGIN, DeviceError, Element, Screen, TargetCovered, clear_press_point, point_element, scroll_areas, text_rects
 from .execution_runtime import ExecutionBlocked, check_text_entry
@@ -76,7 +75,6 @@ DURATION_UNITS = {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}
 TEMPLATE_FIELDS = frozenset({'seconds', 'minutes', 'hours', 'days', 'yyyy', 'MM', 'dd'})
 CHECK_ID = re.compile(r'^[A-Za-z0-9_-]{1,40}$')
 MAX_CHECKS = 12
-CLASSIFY_POLL_MS = 2000
 MAX_COVERED = 6  # saved cases one session can record results for
 MAX_BATCH = 20
 BATCH_OPS = frozenset({'tap', 'long_press', 'type', 'clear', 'swipe', 'back', 'wait', 'check', 'snapshot', 'find'})
@@ -248,6 +246,8 @@ class DriverSession(WebSessionMixin):
         self.ended: dict[str, Any] | None = None
         self.tree_reads = 0  # replies that gave the host the UI tree
         self.images_viewed = 0  # images the host asked to see
+        self.viewed_screenshots: set[str] = set()  # this session's step screenshots the host opened
+        self.reviewable: dict[tuple[str, str], dict[str, Any]] = {}  # (case, checkpoint) -> the CHECK entry kept for review
         self.leased = False
         self.clock: dict[str, Any] = {}
 
@@ -334,13 +334,18 @@ class DriverSession(WebSessionMixin):
             if not case['verdicts']:continue
             results = []
             for checkpoint in case['checkpoints']:
-                reason = ('A driver session makes no AI judgement, so it cannot check this.' if checkpoint['method'] == 'classification'
-                          else 'This session did not check it.')
-                results.append(case['verdicts'].get(checkpoint['id']) or {**checkpoint, 'verdict': 'not_reached', 'confidence': 0.0, 'reason': reason,
-                                                                         'evidence_steps': [], 'observed': ''})
+                reason = ('Not reviewed: check it with mobile_check case_id and record a verdict from its screenshot with review_check.'
+                          if checkpoint['method'] == 'classification' else 'This session did not check it.')
+                kept = case['verdicts'].get(checkpoint['id'])
+                if kept and kept['verdict'] == 'needs_review':  # checked but never reviewed: proves nothing either way
+                    kept = {**kept, 'verdict': 'not_observable', 'reason': 'Kept for review (screenshot ' + str(kept.get('screenshot')) + ') but no verdict was recorded with review_check.'}
+                results.append(kept or {**checkpoint, 'verdict': 'not_reached', 'confidence': 0.0, 'reason': reason,
+                                        'evidence_steps': [], 'observed': ''})
             required = [item['verdict'] for item in results if item['required']]
             status = 'Failed' if 'violated' in required else 'Passed' if required and set(required) == {'satisfied'} else 'Inconclusive'
+            reviewed = [item['id'] for item in results if item.get('judged_by') == 'assistant']
             note = (f'Driver session {self.run_id}: the host chose the actions; Scout checked this case\'s own checkpoints (v{case["revision"]}).'
+                    + (f' Judged by the assistant from screenshots, not by Scout: {", ".join(reviewed)}.' if reviewed else '')
                     + (' The case\'s starting conditions were not checked by Scout.' if case.get('has_starting_conditions') else ''))
             found.append({'case_id': case['id'], 'workspace_id': case['workspace_id'], 'revision': case['revision'], 'title': case['title'],
                           'status': status, 'notes': note, 'checkpoint_results': results})
@@ -890,9 +895,9 @@ class DriverSession(WebSessionMixin):
     def check(self, check_id: str, method: str, expected: str = '', state: str | None = None, required: bool = True,
               context_text: str = '', timeout_ms: int = 0, poll_ms: int = 250, near_text: str = '', since: str = '',
               rules: list[dict[str, Any]] | None = None, tolerance_s: int = 2, case_id: str = '') -> dict[str, Any]:
-        """Scout judges one condition on a fresh screen and records it as a checkpoint verdict. Exact checks use no model;
-        a saved case's classification checkpoint (a described expectation) is judged by Scout's checkpoint model on
-        that screen alone. The host still chooses every action.
+        """Scout judges one condition on a fresh screen and records it as a checkpoint verdict. No model is used.
+        A saved case's classification checkpoint (a described expectation) is not judged: Scout keeps the screen and
+        its screenshot as needs_review, and the host records its verdict from that image with review_check.
 
         text_present / text_absent: case-insensitive substring of the screen text (control labels are not screen text).
         text_matches: a case-insensitive regular expression searched in the screen text.
@@ -909,7 +914,7 @@ class DriverSession(WebSessionMixin):
             case, checkpoint = self._covered_checkpoint(case_id, check_id, method, expected, state, context_text, near_text, since, rules)
             method, expected, state, required = checkpoint['method'], checkpoint['expected'], checkpoint.get('state'), checkpoint['required']
         if checkpoint is not None and method == 'classification':
-            return self._classify_check(case_id, case, checkpoint, context_text, timeout_ms, poll_ms)
+            return self._capture_for_review(case_id, case, checkpoint, context_text)
         spec = self._check_spec(check_id, method, expected, state, required, context_text, near_text, since, rules, tolerance_s)
         if not 0 <= timeout_ms <= 30000 or not 50 <= poll_ms <= 5000:
             raise DriverError('INVALID_ARGS', 'timeout_ms must be 0–30000 and poll_ms 50–5000.', retry='never')
@@ -955,46 +960,61 @@ class DriverSession(WebSessionMixin):
         if labels is not None:reply['accepted_labels'] = labels
         return reply
 
-    def _classify_check(self, case_id: str, case: dict[str, Any], checkpoint: dict[str, Any], context_text: str,
-                        timeout_ms: int, poll_ms: int) -> dict[str, Any]:
-        """Judge a saved case's described checkpoint on the current screen with Scout's checkpoint model. Only this one
-        screen is evidence, and both scopes are judged on it: the host calls the check where the expectation should hold.
-        A low-confidence or unsupported answer is not_observable, as in unattended runs."""
-        if not 0 <= timeout_ms <= 30000 or not 50 <= poll_ms <= 5000:
-            raise DriverError('INVALID_ARGS', 'timeout_ms must be 0–30000 and poll_ms 50–5000.', retry='never')
-        poll_ms = max(poll_ms, CLASSIFY_POLL_MS)  # each poll is a model call
-        goal = self.agent.redact(str(case.get('goal') or case.get('title') or ''))
-        deadline = time.monotonic() + timeout_ms / 1000
-        polls = 0
-        while True:
-            screen, foreground = self._fresh()
-            now = self._device_time()
-            polls += 1
-            text = self.agent.redact(screen.text)
-            if not self._in_app(foreground, screen):
-                verdict, reason, observed, result = 'not_observable', 'The target app was not in front, so the check could not be judged.', text, {}
-            elif context_text and context_text.casefold() not in text.casefold():
-                verdict, reason, observed, result = 'not_observable', f'The context text {context_text!r} was not on screen, so this is not the screen the check is about.', text, {}
-            else:
-                step = len(self.agent.history)
-                observation = {'step': step, 'text': text[:8000], 'elements': self.agent.public_screen(screen)['elements'][:MAX_ELEMENTS]}
-                try:
-                    result = evaluate_checkpoints([{**checkpoint, 'scope': 'final'}], [observation], goal, final=True)[0]
-                    verdict, reason, observed = result['verdict'], result['reason'], result.get('observed') or text
-                except (ModelError, KeyError, ValueError, IndexError) as exc:
-                    verdict, reason, observed, result = 'not_observable', 'Checkpoint model unavailable: ' + self.agent.redact(str(exc))[:300], text, {}
-            if verdict == 'satisfied' or time.monotonic() >= deadline:break
-            time.sleep(poll_ms / 1000)
+    def _capture_for_review(self, case_id: str, case: dict[str, Any], checkpoint: dict[str, Any], context_text: str) -> dict[str, Any]:
+        """A saved case's described checkpoint is never judged by a model in a driver session. Scout keeps the screen and
+        its screenshot as evidence and marks the checkpoint needs_review; the host opens that screenshot
+        (get_run_screenshot) and records its own verdict with review_check, labelled as the assistant's."""
+        screen, foreground = self._fresh()
+        now = self._device_time()
+        text = self.agent.redact(screen.text)
+        if not self._in_app(foreground, screen):
+            verdict, reason = 'not_observable', 'The target app was not in front, so there is nothing to review.'
+        elif context_text and context_text.casefold() not in text.casefold():
+            verdict, reason = 'not_observable', f'The context text {context_text!r} was not on screen, so this is not the screen the check is about.'
+        else:
+            verdict, reason = 'needs_review', 'Described expectation: open this step\'s screenshot and record your verdict with review_check.'
         entry = self._record({'operation': 'CHECK', 'check_id': checkpoint['id'], 'method': 'classification', 'verdict': verdict,
                               'label': self.agent.redact(checkpoint['expected'])[:200], 'case_id': case_id}, screen, screen)
+        self.agent.flush_screenshots(raise_errors=False)  # the host opens it before the next action
         attempts = case['verdicts'].get(checkpoint['id'], {}).get('attempts', 0) + 1
-        case['verdicts'][checkpoint['id']] = {**checkpoint, 'verdict': verdict, 'confidence': float(result.get('confidence', 0.0)),
-                                              'reason': reason, 'evidence_steps': [entry['step']], 'observed': str(observed)[:2000],
-                                              'attempts': attempts, 'model': result.get('model', ''), 'judged_by': 'checkpoint_model'}
-        left = [item['id'] for item in case['checkpoints'] if item['required'] and item['id'] not in case['verdicts']]
-        return {'id': checkpoint['id'], 'case_id': case_id, 'verdict': verdict, 'reason': reason, 'attempts': attempts, 'polls': polls,
-                'step': entry['step'], 'required_left': left, 'device_time': now, 'screenshot': entry['screenshot'], 'judged_by': 'checkpoint_model',
+        case['verdicts'][checkpoint['id']] = {**checkpoint, 'verdict': verdict, 'confidence': 0.0, 'reason': reason,
+                                              'evidence_steps': [entry['step']], 'observed': text[:2000], 'attempts': attempts,
+                                              'screenshot': entry['screenshot']}
+        if verdict == 'needs_review':self.reviewable[(case_id, checkpoint['id'])] = entry
+        left = [item['id'] for item in case['checkpoints'] if item['required'] and case['verdicts'].get(item['id'], {}).get('verdict') != 'satisfied']
+        return {'id': checkpoint['id'], 'case_id': case_id, 'verdict': verdict, 'reason': reason, 'attempts': attempts, 'step': entry['step'],
+                'required_left': left, 'device_time': now, 'run_id': self.run_id, 'screenshot': entry['screenshot'], 'expected': checkpoint['expected'],
+                'next': ('get_run_screenshot(run_id, screenshot), then review_check(session_id, case_id, id, verdict, reason)'
+                         if verdict == 'needs_review' else 'Reach the screen the expectation is about, then check again.'),
                 'snapshot': self._reply_snapshot(self.last_snapshot, self._take(screen, foreground))}
+
+    def review_check(self, case_id: str, check_id: str, verdict: str, reason: str) -> dict[str, Any]:
+        """Record the host's verdict on a described checkpoint from the screenshot Scout kept for it. Only after that
+        screenshot was opened in this session; the verdict is labelled judged_by=assistant everywhere it is shown."""
+        if self.ended is not None:raise DriverError('SESSION_ENDED', 'This session has ended.', 'Start a new session.', retry='never')
+        bad = lambda message: DriverError('INVALID_ARGS', message, retry='never')
+        case = self.covers.get(case_id)
+        if case is None:raise bad('This session does not cover that case.')
+        entry = self.reviewable.get((case_id, check_id))
+        if entry is None:raise bad('Check this checkpoint with mobile_check case_id first; Scout keeps the screen to review.')
+        if verdict not in {'satisfied', 'violated', 'not_observable'}:raise bad('verdict must be satisfied, violated or not_observable.')
+        reason = (reason or '').strip()
+        if len(reason) < 15:raise bad('Say what the screenshot shows that settles it (at least 15 characters).')
+        if entry['screenshot'] not in self.viewed_screenshots:
+            raise DriverError('NOT_VIEWED', 'Open the screenshot first: a verdict on a described expectation must come from the image.',
+                              f'get_run_screenshot(run_id="{self.run_id}", filename="{entry["screenshot"]}")', retry='never')
+        checkpoint = next(item for item in case['checkpoints'] if item['id'] == check_id)
+        record = {**checkpoint, 'verdict': verdict, 'confidence': 1.0 if verdict != 'not_observable' else 0.0,
+                  'reason': 'Assistant review of the step ' + str(entry['step']) + ' screenshot (' + entry['screenshot'] + '): ' + self.agent.redact(reason)[:600],
+                  'evidence_steps': [entry['step']], 'observed': case['verdicts'][check_id].get('observed', ''),
+                  'attempts': case['verdicts'][check_id].get('attempts', 1), 'screenshot': entry['screenshot'], 'judged_by': 'assistant'}
+        case['verdicts'][check_id] = record
+        self.agent.history.append({'step': len(self.agent.history), 'driver': True, 'operation': 'REVIEW', 'check_id': check_id, 'case_id': case_id,
+                                   'verdict': verdict, 'judged_by': 'assistant', 'evidence_step': entry['step'], 'screenshot': None,
+                                   'label': self.agent.redact(reason)[:200], 'elapsed_ms': self.agent.elapsed_ms()})
+        self.agent._save_partial_trace()
+        left = [item['id'] for item in case['checkpoints'] if item['required'] and case['verdicts'].get(item['id'], {}).get('verdict') != 'satisfied']
+        return {'id': check_id, 'case_id': case_id, 'verdict': verdict, 'judged_by': 'assistant', 'evidence_step': entry['step'], 'required_left': left}
 
     def _covered_checkpoint(self, case_id, check_id, method, expected, state, context_text, near_text, since, rules):
         """The pinned case and its checkpoint. The case says what to look for; the host only says when to look."""
@@ -1274,11 +1294,13 @@ def screenshot(session_id: str, view: bool = False, reason: str = '') -> tuple[s
         return session.screenshot(view, reason)
 
 
-def note_image_viewed(run_id: str) -> None:
+def note_image_viewed(run_id: str, filename: str = '') -> None:
     """Count an image of an open session that the host opened another way (get_run_screenshot)."""
     with _REGISTRY:session = next((s for s in _SESSIONS.values() if s.run_id == run_id), None)
     if session is not None:
-        with session.lock:session.images_viewed += 1
+        with session.lock:
+            session.images_viewed += 1
+            if filename:session.viewed_screenshots.add(filename)
 
 
 def end(session_id: str) -> dict[str, Any]:
