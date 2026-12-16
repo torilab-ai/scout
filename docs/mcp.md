@@ -101,7 +101,7 @@ It checks again after a case that may have changed the account, such as creating
 - Without a saved login, Scout never signs an account out.
 - `account_checks` in `get_run_progress` shows how each account was reached. A check takes about 20–40 seconds.
 - Signing out affects whoever uses that phone. One login is saved per actor, so spares must be under the same login.
-- After changing a saved login, restart the bridge. After updating Scout, an old bridge refuses these runs; stop it and retry.
+- After updating Scout, reload the MCP server. The bridge restarts by itself on the next run once it is idle; a running batch keeps the old code until it ends (stop and resume it to switch). `code_warnings` in the dry run and `scout_code` in `diagnose_environment` say when either is behind. After changing a saved login, Scout reads `.env` again at the next batch.
 
 **Limit:** these tools check accounts, not whether the steps are right.
 

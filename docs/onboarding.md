@@ -68,6 +68,18 @@ check everything is green:
 scripts/setup.sh --check
 ```
 
+## After updating Scout
+
+Scout runs as two processes, and both must load the new code:
+
+- **The MCP server** (the `scout` tools in Claude Code). Reload it with `/mcp` after every `git pull`.
+- **The bridge**, which runs saved cases and batches on the phone (port 8765). Scout restarts it by itself on the next
+  run once nothing is running on it. A batch that is still going keeps the old code until it ends.
+
+If you need a fix inside a batch that is already running, stop the batch (`stop_run`), wait until it says `stopped`,
+then resume it with `resume_session_id`: the cases not reached run on the new code. `diagnose_environment` and the
+batch dry run say when either process is behind (`scout_code` / `code_warnings`).
+
 ## Try it
 
 Ask your assistant:
