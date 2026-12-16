@@ -1,6 +1,7 @@
 """Read owner-only local configuration without evaluating shell syntax."""
 from __future__ import annotations
 import os
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,10 +19,15 @@ def named_account(name: str) -> tuple[str, str]:
     return (getenv(key + '_EMAIL', '') or '').strip(), getenv(key + '_PASSWORD', '') or ''
 
 def fixed_uat_passwords() -> list[str]:
-    """The one or two shared passwords UAT test accounts sign in with (QA typically reuses these across accounts).
-    Scout matches each account's stored salted hash against these to learn its password, and reads its email from
-    the database, so only these passwords live in .env — no per-account email or password."""
-    return [p for p in (getenv('SCOUT_UAT_TEST_PASSWORD', '') or '', getenv('SCOUT_UAT_TEST_PASSWORD_2', '') or '') if p]
+    """The shared passwords UAT test accounts sign in with: SCOUT_UAT_TEST_PASSWORD, then SCOUT_UAT_TEST_PASSWORD_2,
+    _3 and so on, as many as QA uses (any account may use any of them). Scout matches each account's stored salted
+    hash against these locally to learn its password, and reads its email from the database, so only these passwords
+    live in .env — no per-account email or password, and no sign-in attempts to find the right one."""
+    numbered = sorted((int(m.group(1)), name) for name in os.environ if (m := re.fullmatch(r'(?:SCOUT|JEV)_UAT_TEST_PASSWORD_(\d{1,3})', name)))
+    found: list[str] = []
+    for value in [getenv('SCOUT_UAT_TEST_PASSWORD', '') or '', *(os.environ[name] for _, name in numbered)]:
+        if value and value not in found:found.append(value)
+    return found
 
 def screen_recording_enabled() -> bool:
     """Video evidence is off unless SCOUT_SCREEN_RECORDING is explicitly enabled."""

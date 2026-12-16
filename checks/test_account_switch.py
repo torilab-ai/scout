@@ -1,4 +1,5 @@
 """Account switching against a simulated app built from screens seen in real runs. No device, login or dashboard is used."""
+import os
 import tempfile
 import threading
 import time
@@ -393,3 +394,21 @@ class SharedPasswordTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SharedPasswordListTest(unittest.TestCase):
+    """Any account may use any of QA's shared passwords; Scout reads them all and keeps their order."""
+    def test_any_number_of_numbered_passwords(self):
+        from scout_mobile import config
+        env = {'SCOUT_UAT_TEST_PASSWORD': 'Alpha-1', 'SCOUT_UAT_TEST_PASSWORD_3': 'Gamma-3', 'SCOUT_UAT_TEST_PASSWORD_2': 'Beta-2',
+               'SCOUT_UAT_TEST_PASSWORD_10': 'Kappa-10', 'SCOUT_UAT_TEST_PASSWORD_4': 'Alpha-1'}
+        with patch.dict(os.environ, env, clear=False):
+            for name in [n for n in os.environ if n.startswith(('SCOUT_UAT_TEST_PASSWORD', 'JEV_UAT_TEST_PASSWORD')) and n not in env]:
+                os.environ.pop(name)
+            self.assertEqual(config.fixed_uat_passwords(), ['Alpha-1', 'Beta-2', 'Gamma-3', 'Kappa-10'])
+
+    def test_third_password_signs_its_account_in(self):
+        import hashlib
+        stored = hashlib.md5(('Gamma-3' + 'salt').encode()).hexdigest()
+        with patch.object(account_switch, 'fixed_uat_passwords', lambda: ['Alpha-1', 'Beta-2', 'Gamma-3']):
+            self.assertEqual(account_switch.password_for('salt', stored), 'Gamma-3')

@@ -19,7 +19,7 @@ Most of the work for a ticket happens once, when you set it up. After that, ever
 
 ### 3. Accounts and data (required)
 
-- **The shared UAT test password or passwords**, stored in `.env` as `SCOUT_UAT_TEST_PASSWORD` (and `_2`). See [test account setup](test-account.md). Never send a password in chat or put one in a case.
+- **The shared UAT test password or passwords**, stored in `.env` as `SCOUT_UAT_TEST_PASSWORD`, then `_2`, `_3` and so on for each further one. See [test account setup](test-account.md). Never send a password in chat or put one in a case.
 - **Read-only access to the UAT database** (`SCOUT_UAT_DB_URL`), so Scout can choose the best-fit account for each case. Scout never writes to this database.
 - **The kinds of account the cases need** (actors), such as creator, newcomer, old account or switcher, plus any account you want pinned.
 - **Enough tickets on the accounts that spend them.** You don't approve the accounts or the ticket limit. Before a batch, `run_suite_by_actor` checks each account's ticket balance in the UAT database against what its cases need. If every balance is enough, the batch starts. If not, nothing starts and the result's `top_up` says which account to top up and by how much.
