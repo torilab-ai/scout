@@ -79,6 +79,10 @@ mobile testing workflow for this repository.
   ended, use `record_session_on_case`. When a saved case cannot be run, say why with
   `record_not_run_reason`; never leave it unexplained. Use `mobile_batch` for repetitive steps such as swiping until a text
   appears.
+- Save what you walk, for everyone: after each case that got through, its path (`draft_typed_path` then
+  `mark_generated_case_explored`) goes on the saved case; a route several cases share becomes a setup block, smoke
+  tested and committed; and what the run taught about the app (screens, waits, builds, gaps) goes into that app's
+  `setup-blocks/<platform>/<package>/NOTES.md`, which `list_setup_blocks` returns. Read those notes before driving.
 - Use `run_mobile_test_from_prompt` (Jev chooses the actions) only when the user
   asks for an unattended prompt run. Pass the selected `platform`, `package`,
   `serial`, a concise goal, and a bounded `max_steps`, ground steps in observed

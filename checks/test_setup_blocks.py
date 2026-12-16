@@ -168,6 +168,14 @@ class StoreTest(BlockStoreCase):
         self.assertEqual(len(list_setup_blocks(query='step 2 OF 3')['blocks']), 1)
         self.assertEqual(list_setup_blocks(query='Customize')['blocks'], [])
 
+    def test_app_notes_come_with_the_apps_blocks(self):
+        save_setup_block(step2_block(), 0)
+        self.assertNotIn('app_notes', list_setup_blocks(package=PKG))
+        (Path(self.folder.name) / 'Android' / PKG / 'NOTES.md').write_text('Faces take about 40 s.')
+        self.assertEqual(list_setup_blocks(package=PKG)['app_notes'], 'Faces take about 40 s.')
+        self.assertEqual([b['name'] for b in list_setup_blocks(package=PKG)['blocks']], ['create_step2'])
+        self.assertNotIn('app_notes', list_setup_blocks())
+
     def test_missing_block_and_revision(self):
         with self.assertRaisesRegex(ValueError, 'No setup block'):
             setup_blocks.load('Android', PKG, 'create_step2')

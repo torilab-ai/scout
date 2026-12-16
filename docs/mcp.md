@@ -1017,6 +1017,9 @@ caller to have inspected that run and to keep each acceptance criterion covered.
 
 ### Setup blocks (shared setup paths)
 
+Each app folder may hold a `NOTES.md` beside its blocks: what runs taught about that app's screens, waits, builds and
+Scout gaps. `list_setup_blocks` with a `package` returns it as `app_notes`. Add to it after a run that learned something.
+
 Many cases start from the same setup, such as discarding a draft and opening Step 2 of a create flow. Save that
 sequence once per app as a **setup block** and start each case from it, instead of copying the actions into every case.
 Editing the block changes every case that uses it from its next run, without re-saving the cases.
