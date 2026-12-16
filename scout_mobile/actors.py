@@ -19,6 +19,12 @@ from .skill_import import RUN_CASE, SOURCE_LABEL
 ACTORS_FILE = ROOT / 'data-profiles' / 'actors.json'
 APPS_FILE = ROOT / 'data-profiles' / 'apps.json'
 ACCOUNTS_FILE = ROOT / 'data-profiles' / 'accounts.local.json'
+
+
+def _scoped(path: Path) -> Path:
+    # Actors and pinned accounts belong to one workspace (apps.json, per app package, is shared).
+    from .scope import folder
+    return folder(path.parent) / path.name
 # Underscores only: the key also names the login settings, SCOUT_ACCOUNT_<KEY>_EMAIL and _PASSWORD.
 KEY = re.compile(r'[a-z][a-z0-9_]{0,39}')
 USERNAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._]{0,59}')
@@ -80,7 +86,7 @@ def parse_actor(value: dict[str, Any]) -> Actor:
 
 
 def load(path: Path | None = None) -> list[Actor]:
-    path = path or ACTORS_FILE
+    path = path or _scoped(ACTORS_FILE)
     if not path.is_file():
         return []
     actors = [parse_actor(item) for item in json.loads(path.read_text(encoding='utf-8'))['actors']]
@@ -92,7 +98,7 @@ def load(path: Path | None = None) -> list[Actor]:
 def default_key(path: Path | None = None) -> str:
     """The actor for cases that do not say which account they need (`default_actor` in actors.json), or ''. QC tables
     often leave the main test account unsaid ("The user is on step 2 Look")."""
-    path = path or ACTORS_FILE
+    path = path or _scoped(ACTORS_FILE)
     if not path.is_file():
         return ''
     key = str(json.loads(path.read_text(encoding='utf-8')).get('default_actor') or '')
@@ -117,7 +123,7 @@ def find(actors: list[Actor], key: str) -> Actor:
 
 def save(value: dict[str, Any], dry_run: bool = True, path: Path | None = None) -> dict[str, Any]:
     """Add or replace one actor. Reports overlaps so small differences become case conditions, not new actors."""
-    path = path or ACTORS_FILE
+    path = path or _scoped(ACTORS_FILE)
     actor, actors = parse_actor(value), load(path)
     others = [item for item in actors if item.key != actor.key]
     existing = next((item for item in actors if item.key == actor.key), None)
@@ -186,7 +192,7 @@ def over_limit(cases: list[dict[str, Any]], limit: int) -> dict[str, str]:
 
 def accounts(path: Path | None = None) -> dict[str, list[str]]:
     """Usernames this tester approved per actor: the main account first, then spares in order."""
-    path = path or ACCOUNTS_FILE
+    path = path or _scoped(ACCOUNTS_FILE)
     return json.loads(path.read_text(encoding='utf-8'))['accounts'] if path.is_file() else {}
 
 
@@ -207,7 +213,7 @@ def assign(key: str, usernames: list[str], actors_path: Path | None = None, path
         chosen[key] = cleaned
     else:
         chosen.pop(key, None)
-    _write(path or ACCOUNTS_FILE, {'version': 1, 'accounts': chosen})
+    _write(path or _scoped(ACCOUNTS_FILE), {'version': 1, 'accounts': chosen})
     return chosen
 
 

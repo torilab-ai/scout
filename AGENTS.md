@@ -84,7 +84,10 @@ mobile testing workflow for this repository.
 - Save what you walk, for everyone: after each case that got through, its path (`draft_typed_path` then
   `mark_generated_case_explored`) goes on the saved case; a route several cases share becomes a setup block, smoke
   tested and committed; and what the run taught about the app (screens, waits, builds, gaps) goes into that app's
-  `setup-blocks/<platform>/<package>/NOTES.md`, which `list_setup_blocks` returns. Read those notes before driving.
+  `NOTES.md` beside that app's blocks, which `list_setup_blocks` returns. Read those notes before driving. Save a
+  route you just walked in one batch with `mobile_batch` `save_as`. Blocks, notes, actors and pinned accounts belong to
+  one dashboard workspace: pass `workspace_id` (driver sessions take their cases' workspace), and never use or copy
+  another project's.
 - Use `run_mobile_test_from_prompt` (Jev chooses the actions) only when the user
   asks for an unattended prompt run. Pass the selected `platform`, `package`,
   `serial`, a concise goal, and a bounded `max_steps`, ground steps in observed

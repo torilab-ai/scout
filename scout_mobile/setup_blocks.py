@@ -99,7 +99,9 @@ class Block(Strict):
 
 
 def store() -> Path:
-    return Path(os.environ.get('SCOUT_BLOCKS_DIR') or ROOT / 'setup-blocks')
+    """The current workspace's blocks (scope.py): each project keeps its own blocks, app notes and map."""
+    from .scope import folder
+    return folder(Path(os.environ.get('SCOUT_BLOCKS_DIR') or ROOT / 'setup-blocks'))
 
 
 def _folder(platform: str, package: str, name: str) -> Path:
@@ -430,8 +432,10 @@ def resolve_case(case: dict[str, Any], platform: str) -> None:
     reports the definition that was saved and the block revisions it ran."""
     if case.get('block_expansion') or not uses_blocks(case.get('execution')):
         return
+    from .scope import using
     source = validate_execution(case['execution'])
-    expanded, records = expand(source, platform)
+    with using(case.get('workspace_id')):  # the case's own workspace's blocks
+        expanded, records = expand(source, platform)
     case['block_expansion'] = {'source_execution': source, 'blocks': records}
     case['execution'] = expanded
 
@@ -444,8 +448,10 @@ def check_case(case: dict[str, Any]) -> None:
     platform = case.get('platform')
     if platform not in {'Android', 'iOS'}:
         raise BlockError('Set the case platform (Android or iOS): setup blocks are saved per platform.')
+    from .scope import using
     try:
-        expand(case['execution'], platform)
+        with using(case.get('workspace_id')):
+            expand(case['execution'], platform)
     except ValidationError as error:
         raise BlockError(str(error)) from None
 

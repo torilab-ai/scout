@@ -17,6 +17,7 @@ Each session writes a normal run folder (`runner-output/<run_id>`): per-action s
 """
 from __future__ import annotations
 import atexit
+import hashlib
 import json
 import re
 import secrets
@@ -85,8 +86,10 @@ BLOCK_TIMEOUT_SECONDS = 900
 
 
 def _block_state_path(serial: str, package: str) -> Path:
-    # What the last setup-block replay on this device left: the chain's blocks with their revisions and params.
-    return ROOT / 'runner-output' / '.block-state' / (re.sub(r'[^A-Za-z0-9_.-]', '_', f'{serial}-{package}') + '.json')
+    # What the last setup-block replay on this device left: the chain's blocks with their revisions and params,
+    # per workspace (another project's blocks never resume this one's).
+    from .scope import current
+    return ROOT / 'runner-output' / '.block-state' / (re.sub(r'[^A-Za-z0-9_.-]', '_', f'{current() or "default"}-{serial}-{package}') + '.json')
 
 
 def _read_block_state(serial: str, package: str) -> list[dict[str, Any]]:
@@ -1202,7 +1205,13 @@ class DriverSession(WebSessionMixin):
         screen, foreground = self._fresh()
         reached = target['ends_on_text'].casefold() in agent.redact(screen.text).casefold()
         status = 'Passed' if runner.replay['mode'] == 'replayed' and reached else 'Stopped'
-        _write_block_state(self.serial, self.package, [mark(r) for r in records] if status == 'Passed' else [])
+        # Kept for resume: every block of the chain that ran to its last action, so a stop keeps what came before it.
+        done_ids = skip_ids | {a['id'] for a in actions_now[:runner.replay['replayed']]}
+        finished = []
+        for record in records:
+            if status != 'Passed' and not set(record['action_ids']) <= done_ids:break
+            finished.append(mark(record))
+        _write_block_state(self.serial, self.package, finished)
         agent.history.append({'step': len(agent.history), 'driver': True, 'operation': 'BLOCK', 'label': name, 'block_chain': names,
                               'status': status, 'replay': runner.replay, 'blocks': records, 'screenshot': None, 'elapsed_ms': agent.elapsed_ms()})
         agent._save_partial_trace()
@@ -1220,10 +1229,12 @@ class DriverSession(WebSessionMixin):
         reply['snapshot'] = self._reply_snapshot(self.last_snapshot, self._take(screen, foreground))
         return reply
 
-    def batch(self, steps: list[dict[str, Any]], until_text: str | None = None) -> dict[str, Any]:
+    def batch(self, steps: list[dict[str, Any]], until_text: str | None = None, save_as: dict[str, Any] | None = None) -> dict[str, Any]:
         """Run up to MAX_BATCH steps in order, each guarded and recorded like a single call; stop at the first failure,
-        or as soon as `until_text` is on screen. Only the final screen is returned."""
+        or as soon as `until_text` is on screen. Only the final screen is returned. With save_as, a batch whose steps all
+        ran is saved as a setup block (the route only: checks and reads are left out)."""
         if self.ended is not None:raise DriverError('SESSION_ENDED', 'This session has ended.', 'Start a new session.', retry='never')
+        if save_as is not None:self._check_save_as(save_as, steps)
         if not isinstance(steps, list) or not 1 <= len(steps) <= MAX_BATCH or not all(isinstance(step, dict) for step in steps):
             raise DriverError('INVALID_ARGS', f'steps must be a list of 1–{MAX_BATCH} objects.', retry='never')
         if until_text is not None and (not isinstance(until_text, str) or not until_text.strip() or len(until_text) > 240):
@@ -1243,6 +1254,7 @@ class DriverSession(WebSessionMixin):
                 if not isinstance(text, str) or not text.strip() or len(text) > 240 or type(timeout) is not int or not 0 <= timeout <= 30000:
                     raise DriverError('INVALID_ARGS', f'Step {index}: expect_text must be 1–240 characters and expect_ms 0–30000.', retry='never')
         start = self.last_snapshot
+        batch_first_step = len(self.agent.history)
         results: list[dict[str, Any]] = []
         stopped = None
         for index, step in enumerate(steps):
@@ -1306,8 +1318,88 @@ class DriverSession(WebSessionMixin):
                 stopped = 'until_text'
                 break
         final = self._reply_snapshot(start, self.last_snapshot) if self.last_snapshot is not None else None
-        return {'completed': len(results), 'total': len(steps), 'stopped': stopped or ('all_steps' if len(results) == len(steps) else None),
-                'results': results, 'snapshot': final}
+        reply = {'completed': len(results), 'total': len(steps), 'stopped': stopped or ('all_steps' if len(results) == len(steps) else None),
+                 'results': results}
+        ran = reply['stopped'] in {'all_steps', 'until_text'}
+        if save_as is not None:
+            if ran:reply.update(self._save_batch_block(save_as, steps[:len(results)], batch_first_step, start, until_text))
+            else:reply['save_error'] = 'Not saved: the batch did not run to its end.'
+        elif ran:
+            seen = self._note_repeated_batch(steps)
+            if seen >= 2:reply['suggest_save'] = (f'This batch has run in {seen} sessions on {self.package}. Save it for everyone with '
+                                                  'save_as {"name": ..., "ends_on_text": ...}, then replay it with mobile_block.')
+        reply['snapshot'] = final
+        return reply
+
+    def _check_save_as(self, save_as: Any, steps: list[dict[str, Any]]) -> None:
+        bad = lambda message: DriverError('INVALID_ARGS', 'save_as: ' + message, retry='never')
+        allowed = {'name', 'description', 'starts_from', 'ends_on', 'ends_on_text', 'params', 'replace'}
+        if not isinstance(save_as, dict) or set(save_as) - allowed:
+            raise bad('give an object with name and optionally ' + ', '.join(sorted(allowed - {'name'})) + '.')
+        if not re.fullmatch(r'[a-z][a-z0-9_]{0,39}', str(save_as.get('name') or '')):
+            raise bad('name uses lowercase letters, digits and _, starting with a letter.')
+        if self.platform not in {'Android', 'iOS'}:raise bad('setup blocks are saved for Android and iOS apps.')
+        if any(step.get('credential') for step in steps):raise bad('a block never types credentials.')
+        blocks = [i for i, step in enumerate(steps) if step.get('op') == 'block']
+        if blocks and blocks != [0]:raise bad('a replayed block may only be the first step (it becomes the new block\'s `after`).')
+        params = save_as.get('params') or {}
+        if not isinstance(params, dict) or any(not re.fullmatch(r'[a-z][a-z0-9_]{0,29}', str(k)) or not isinstance(v, str) or not v for k, v in params.items()):
+            raise bad('params maps lowercase names to the values typed or tapped in this batch.')
+
+    def _save_batch_block(self, save_as: dict[str, Any], steps: list[dict[str, Any]], first: int, start: Any, until_text: str | None) -> dict[str, Any]:
+        """Turn the steps this batch just ran into a setup block and save it in the session's workspace."""
+        from . import setup_blocks
+        name = save_as['name']
+        try:
+            existing = setup_blocks.load(self.platform, self.package, name)['revision']
+        except (setup_blocks.BlockError, OSError, ValueError, KeyError):
+            existing = 0
+        if existing and save_as.get('replace') is not True:
+            return {'save_error': f'Not saved: {name} already exists (revision {existing}). Pass replace: true to save a new revision.'}
+        typed = [str(step['text']) for step in steps if step.get('op') == 'type' and step.get('text')]
+        drafted = draft_path(self.agent.history[first:], self.package, typed)
+        if drafted['unsupported']:return {'save_error': 'Not saved: ' + '; '.join(drafted['unsupported'])[:400]}
+        actions = [a for a in drafted['execution']['actions'] if a['operation'] != 'USE_BLOCK']
+        if not actions:return {'save_error': 'Not saved: the batch has no route steps (only checks, reads or a block).'}
+        literals = dict(save_as.get('params') or {})
+        for number, text in enumerate(typed, 1):  # typed text becomes a param, so the block works with other values
+            if text not in literals.values():literals[f'text_{number}'] = text
+        actions, _ = setup_blocks.parameterize(actions, literals)
+        waits = [str(step.get('wait_text') or '') for step in steps if step.get('wait_text')]
+        ends_on_text = str(save_as.get('ends_on_text') or (until_text or '') or (waits[-1] if waits else '')).strip()
+        if not ends_on_text:return {'save_error': 'Not saved: give save_as.ends_on_text, a text that is always on the screen the route ends on.'}
+        first_text = next((t for t in (self.agent.redact(start.screen.text).split(' · ') if start is not None else []) if t.strip()), '')
+        after = str(steps[0].get('name') or '') if steps and steps[0].get('op') == 'block' else ''
+        block = {'name': name, 'platform': self.platform, 'package': self.package,
+                 'description': str(save_as.get('description') or f'Recorded from a batch in driver session {self.run_id}.')[:500],
+                 'starts_from': str(save_as.get('starts_from') or (f'the end of {after}' if after else f'the screen showing {first_text[:60]!r}'))[:200],
+                 'ends_on': str(save_as.get('ends_on') or ends_on_text)[:200], 'ends_on_text': ends_on_text, 'after': after,
+                 'params': [{'name': k, 'description': '', 'default': v, 'choices': []} for k, v in literals.items()], 'actions': actions}
+        try:
+            saved = setup_blocks.save(block, existing)
+        except (setup_blocks.BlockError, ValueError) as exc:
+            return {'save_error': 'Not saved: ' + str(exc)[:400]}
+        return {'saved_block': {'name': name, 'revision': saved['revision'], 'actions': len(actions), 'after': after,
+                                'params': {k: v for k, v in literals.items()}, 'ends_on_text': ends_on_text,
+                                'next': 'Replay it with mobile_block; commit setup-blocks/ so other testers get it.'}}
+
+    def _note_repeated_batch(self, steps: list[dict[str, Any]]) -> int:
+        """How many sessions on this app have run the same route steps; counted per workspace."""
+        from .scope import current
+        route = [{k: step.get(k) for k in ('op', 'label', 'id', 'text', 'direction', 'name', 'wait_text') if step.get(k) is not None}
+                 for step in steps if step.get('op') not in {'check', 'read', 'snapshot', 'find', 'wait'}]
+        if len(route) < 3 or any(step.get('credential') for step in steps):return 0
+        key = hashlib.sha256(json.dumps(route, sort_keys=True).encode()).hexdigest()[:16]
+        path = ROOT / 'runner-output' / '.batch-seen' / (re.sub(r'[^A-Za-z0-9_.-]', '_', f'{current() or "default"}-{self.package}') + '.json')
+        try:seen = json.loads(path.read_text())
+        except (OSError, ValueError):seen = {}
+        sessions = set(seen.get(key, [])) | {self.run_id}
+        seen[key] = sorted(sessions)[-20:]
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(seen))
+        except OSError:pass
+        return len(sessions)
 
     def screenshot(self, view: bool = False, reason: str = '') -> tuple[str, bytes]:
         reason = (reason or '').strip()
@@ -1356,7 +1448,7 @@ def start(platform: str, package: str, serial: str, adb: str = 'adb', title: str
           allowed_packages: list[str] | None = None, project: str = 'General', ticket_key: str = '', account: str = '',
           test_email: str = '', test_password: str = '', reply_detail: str = 'full', covers: list[dict[str, Any]] | None = None,
           allow_purchase: bool = True, allow_delete_account: bool = True, allow_transfer: bool = True,
-          allow_store_checkout: bool = True, guards: str = '') -> dict[str, Any]:
+          allow_store_checkout: bool = True, guards: str = '', workspace_id: str = '') -> dict[str, Any]:
     _expire()
     try:
         session = DriverSession(platform, package, serial, adb, title, allow_consent, allowed_packages=allowed_packages,
@@ -1364,6 +1456,7 @@ def start(platform: str, package: str, serial: str, adb: str = 'adb', title: str
                                 reply_detail=reply_detail, covers=covers, allow_purchase=allow_purchase,
                                 allow_delete_account=allow_delete_account, allow_transfer=allow_transfer,
                                 allow_store_checkout=allow_store_checkout, guards=guards)
+        session.workspace_id = workspace_id  # its blocks, actors and resume state are this workspace's (scope.py)
         snapshot = session.start(launch)
     except DriverError as exc:
         return exc.envelope('session_start')
@@ -1377,7 +1470,7 @@ def start(platform: str, package: str, serial: str, adb: str = 'adb', title: str
                                 **({'start_url': session.start_url} if session.start_url else {}), 'allow_consent': allow_consent, 'allow_purchase': allow_purchase, 'allow_delete_account': allow_delete_account, 'allow_transfer': allow_transfer, 'allow_store_checkout': allow_store_checkout, 'allowed_packages': session.allowed_packages, 'account': session.account or ('from prompt' if session.account_source == 'prompt' else 'default'), 'reply_detail': session.reply_detail, 'guards': session.agent.guards, 'device_clock': session.clock,
                                 **({'covered_cases': [{'case_id': case['id'], 'title': case['title'], 'revision': case['revision'],
                                                        'checkpoints': case['checkpoints']} for case in session.covers.values()]} if session.covers else {}),
-                                'snapshot': snapshot})
+                                **({'workspace_id': workspace_id} if workspace_id else {}), 'snapshot': snapshot})
 
 
 def call(session_id: str, command: str, method: str, *args: Any, **kwargs: Any) -> dict[str, Any]:
@@ -1385,7 +1478,8 @@ def call(session_id: str, command: str, method: str, *args: Any, **kwargs: Any) 
     with _REGISTRY:session = _SESSIONS.get(session_id)
     if session is None:
         return DriverError('SESSION_NOT_FOUND', 'No active driver session has that ID.', 'Start a session with mobile_session_start.', retry='never').envelope(command)
-    with session.lock:
+    from .scope import using
+    with session.lock, using(getattr(session, 'workspace_id', '')):
         session.last_used = time.monotonic()
         try:
             reply = ok(command, getattr(session, method)(*args, **kwargs))

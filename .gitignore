@@ -6,6 +6,7 @@ runner-output/
 .scout-sandbox/
 # Test accounts each tester picked for the actors
 data-profiles/accounts.local.json
+data-profiles/workspaces/*/accounts.local.json
 # Legacy fixture directory/link retained for historical paths.
 .jev-sandbox/
 __pycache__/

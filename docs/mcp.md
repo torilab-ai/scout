@@ -1020,6 +1020,17 @@ caller to have inspected that run and to keep each acceptance criterion covered.
 
 ### Setup blocks (shared setup paths)
 
+**One set per workspace.** Scout serves several projects, and each dashboard workspace keeps its own setup blocks
+(with their notes and map), actors, pinned accounts and block-resume state, in `setup-blocks/workspaces/<name>/` and
+`data-profiles/workspaces/<name>/` (`workspaces.json` in each folder names each workspace's subfolder). Tools that take
+`workspace_id` use that workspace; a driver session uses its cases' workspace (or its project's, or the one named);
+otherwise `SCOUT_WORKSPACE`, or the only workspace there is. With several and none named, Scout refuses rather than use
+another project's blocks or accounts. A checkout that has never kept data per workspace uses its one folder as it is.
+
+**Save a batch as a block.** `mobile_batch(..., save_as={"name": ..., "ends_on_text": ...})` saves a batch whose steps all
+ran as a block in the session's workspace: the route only, each typed text as a param. A route that has run in two
+sessions comes back with `suggest_save`.
+
 Each app folder may hold a `NOTES.md` beside its blocks: what runs taught about that app's screens, waits, builds and
 Scout gaps. `list_setup_blocks` with a `package` returns it as `app_notes`. Add to it after a run that learned something.
 
