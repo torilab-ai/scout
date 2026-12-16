@@ -138,6 +138,15 @@ class SyncLocalRunTest(unittest.TestCase):
         self.assertEqual(first['trace'][-1]['checkpoint_results'][0]['id'], 'a')
         self.assertEqual(len(reply['covered_cases']), 2)
 
+    def test_an_optional_extra_check_does_not_stop_the_cases_from_filing(self):
+        extra = {'id': 'before', 'expected': 'x', 'scope': 'final', 'required': False, 'method': 'text_present'}
+        self.write(covered_cases=[self.covered(CASE)], checkpoints=[extra], steps=[{'step': 0, 'operation': 'CHECK', 'case_id': CASE}])
+        client = FakeDashboard()
+        reply = dashboard_client.sync_local_run(client, 'run1')
+        self.assertEqual(client.cases, [])
+        self.assertEqual([run['caseId'] for run in client.runs.values()], [CASE])
+        self.assertIn('optional checks stay', reply['note'])
+
     def test_a_case_edited_during_the_session_is_reported_and_others_still_save(self):
         self.write(covered_cases=[self.covered(CASE), self.covered('33333333-3333-4333-8333-333333333333')])
         client = FakeDashboard()

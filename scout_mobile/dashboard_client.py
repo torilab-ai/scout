@@ -232,8 +232,13 @@ def sync_local_run(client: DashboardClient, run_id: str, workspace_id: str | Non
     result = json.loads((folder/'result.json').read_text(encoding='utf-8'))
     if result.get('covered_cases'):
         reply = {'covered_cases': _sync_covered(client, run_id, folder, result, workspace_id)}
-        # The session is filed on its own only when it also had checks of its own.
-        return {**reply, **_sync_session(client, run_id, folder, result, workspace_id)} if result.get('checkpoints') else reply
+        # The session is filed on its own only when it also had a required check of its own: optional extras alone
+        # cannot make a case (one checkpoint must be required), and they stay in this run's local result.
+        if any(item.get('required') for item in result.get('checkpoints') or []):
+            return {**reply, **_sync_session(client, run_id, folder, result, workspace_id)}
+        if result.get('checkpoints'):
+            reply['note'] = "The session's own optional checks stay in the local result; only the cases' results were filed."
+        return reply
     return _sync_session(client, run_id, folder, result, workspace_id)
 
 
