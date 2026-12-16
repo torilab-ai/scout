@@ -540,6 +540,20 @@ class RunnerSafetyTests(unittest.TestCase):
   self.assertIsNone(Agent.screen_cycle(['feed','search','results','feed','search','results']))
   self.assertEqual(Agent.screen_cycle(['feed','search','results']*3),3)
   self.assertIsNone(Agent.screen_cycle(['feed','profile','menu','search']))
+  # Three full repeats are needed, not two plus any earlier screens.
+  self.assertIsNone(Agent.screen_cycle(['feed','home','edit','profile','edit','profile']))
+  # One screen seen again and again is not a navigation loop (a CA-5567 run stopped on tapping Face 1 three times).
+  self.assertIsNone(Agent.screen_cycle(['step2','faces','faces','faces','faces','faces']))
+
+ def test_replayed_setup_steps_do_not_count_as_a_navigation_cycle(self):
+  from scout_mobile.device import Screen
+  agent=Agent.__new__(Agent)
+  back_and_forth=[{'operation':'TAP','action_id':f'step1.back_{i}','after_fingerprint':fp} for i,fp in enumerate(['draft','dialog']*3)]
+  agent.history=back_and_forth
+  screen=Screen(xml='',width=1,height=1,elements=[],text='',fingerprint='dialog')
+  self.assertIsNone(agent.recent_screen_cycle(screen))
+  agent.history=back_and_forth+[{'operation':'TAP','after_fingerprint':fp} for fp in ['a','b','a','b','a']]
+  self.assertEqual(agent.recent_screen_cycle(Screen(xml='',width=1,height=1,elements=[],text='',fingerprint='b')),2)
 
  def test_runner_stops_on_repeated_navigation_cycle_before_another_model_call(self):
   from scout_mobile.device import Element,Screen
@@ -555,7 +569,8 @@ class RunnerSafetyTests(unittest.TestCase):
    result=Agent(RunConfig('app','fake',{'goal':'Open More options'},Path(directory),max_steps=20)).run()
   self.assertEqual(result['status'],'Inconclusive')
   self.assertIn('2-screen navigation cycle',result['notes'])
-  self.assertEqual(chooser.call_count,5)
+  # profile/menu seen three full times (six screens), so the sixth model call is the last.
+  self.assertEqual(chooser.call_count,6)
 
  def _cycle_run(self,checkpoints):
   """Synthetic run: the model keeps tapping between two screens after the opening screen."""
