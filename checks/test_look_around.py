@@ -114,6 +114,12 @@ class GivingUpTest(unittest.TestCase):
         for n in range(1, 5):fake.checkpoint_verdicts[f'expected_{n}']['verdict'] = 'satisfied'
         self.assertEqual(la.missing_controls(fake), ['Bring to life'])
 
+    def test_first_step_control_never_fails_alone(self):
+        # TC-5567-INF-08: 'Try again' in step 1; the replayed setup is not proof the story card was there.
+        fake = agent([TOP], steps='Then run the case:\n1. Tap Try again.\n2. Close without saving.')
+        fake.checkpoint_verdicts = {'expected_1': {'verdict': 'not_reached', 'required': True, 'scope': 'during_run'}}
+        self.assertEqual(la.missing_controls(fake), [])
+
     def test_no_checks_is_no_evidence(self):
         fake = agent([TOP])
         fake.checkpoint_verdicts = {}
