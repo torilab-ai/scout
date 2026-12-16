@@ -266,3 +266,53 @@ class AutoPickTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class DefaultActorTest(unittest.TestCase):
+    """actors.json's default_actor covers cases that do not say which account they need, and survives saves."""
+
+    def test_default_is_read_checked_and_kept(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / 'actors.json'
+        path.write_text('{"version": 1, "default_actor": "creator", "actors": [{"key": "creator", "name": "Creator", "description": "Main account"}]}')
+        self.assertEqual(actors.default_key(path), 'creator')
+        actors.save({'key': 'subscriber', 'name': 'Subscriber', 'description': 'Has a plan', 'phrases': ['active plan']}, False, path)
+        self.assertEqual(actors.default_key(path), 'creator')
+        path.write_text('{"version": 1, "default_actor": "nobody", "actors": []}')
+        with self.assertRaisesRegex(ValueError, 'No actor "nobody"'):
+            actors.default_key(path)
+
+
+class SpendEstimateTest(unittest.TestCase):
+    """Ticket spend from QC wording: a stated cost, or a step that taps a spending control from apps.json (synthetic)."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        apps = Path(folder.name) / 'apps.json'
+        apps.write_text('{"version": 1, "apps": {"com.example.app": {"spends": ["\\\\bto life\\\\b", "^unlock\\\\b"]}}}')
+        patcher = patch.object(actors, 'APPS_FILE', apps)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def spend(self, steps='', expected='', preconditions=''):
+        return actors.spend_estimate({'platform': 'Android', 'app_id': 'com.example.app', 'steps': steps, 'expected': expected, 'preconditions': preconditions})
+
+    def test_tapping_a_paid_control_counts_but_looking_at_it_does_not(self):
+        self.assertEqual(self.spend('1. Fill in the story.\n2. Tap Bring Mio to life.'), 1)
+        self.assertEqual(self.spend('1. Look at the Bring to life button.'), 0)
+        self.assertEqual(self.spend('1. Tap "Unlock for 3 tickets".'), 3)
+        # Setup text before "Then run the case:" is the saved path's, not the case's.
+        self.assertEqual(self.spend('Setup (...): the Bring to life screen.\n\nThen run the case:\n1. Tap Back.'), 0)
+
+    def test_stated_costs_count(self):
+        self.assertEqual(self.spend(expected='1. 2 tickets are taken once.'), 2)
+        self.assertEqual(self.spend(preconditions='The case spends 3 tickets.'), 3)
+        self.assertEqual(actors.spend_estimate({'platform': 'Android', 'app_id': 'com.other.app', 'steps': '1. Tap Bring Mio to life.'}), 0)
+
+    def test_spend_never_exceeds_the_tickets_the_user_holds(self):
+        tap = {'platform': 'Android', 'app_id': 'com.example.app', 'steps': '1. Tap Bring Mio to life.'}
+        self.assertEqual(actors.case_conditions({**tap, 'preconditions': 'The user has 0 tickets.'}, [])['spends'], 0)
+        self.assertEqual(actors.case_conditions({**tap, 'preconditions': 'The user has 5 tickets.'}, [])['spends'], 1)
+        self.assertEqual(actors.case_conditions({**tap, 'preconditions': 'The user is on Tell her more.'}, [])['spends'], 1)

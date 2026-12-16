@@ -383,7 +383,7 @@ class SharedBlocksTest(unittest.TestCase):
             with self.subTest(block=str(path.relative_to(root))):
                 import json
                 record = json.loads(path.read_text(encoding='utf-8'))
-                block = setup_blocks.validate_block({k: record[k] for k in setup_blocks.Block.model_fields})
+                block = setup_blocks.validate_block({k: record[k] for k in setup_blocks.Block.model_fields if k in record})
                 platform, package, name = path.parts[-4:-1]
                 self.assertEqual((block['platform'], block['package'], block['name']), (platform, package, name))
                 self.assertEqual(record['revision'], int(path.stem))
@@ -406,3 +406,87 @@ class ParameterizeTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ImportSetupColumnTest(BlockStoreCase):
+    """A generate-test-cases row's Setup cell becomes USE_BLOCK steps for its block's whole after chain."""
+
+    def setUp(self):
+        super().setUp()
+        from scout_mobile import skill_import
+        self.si = skill_import
+        first = {'name': 'create_step1', 'platform': 'Android', 'package': PKG, 'description': 'Open Step 1.', 'starts_from': 'Home',
+                 'ends_on': 'Step 1 of 3', 'ends_on_text': 'Step 1 of 3', 'actions': [tap('open_create', 'Create avatar', wait_text='Step 1 of 3', timeout_ms=15000)]}
+        setup_blocks.save(first)
+        setup_blocks.save(step2_block(after='create_step1', starts_from='Step 1 of 3', actions=step2_block()['actions'][1:]))
+
+    def row(self, setup, **changes):
+        values = {'ID': 'TC-1-01', 'Title': 'Style row', 'Story': 'CA-1', 'Priority': 'P1', 'Mode': 'LIVE', 'Negative': 'no', 'Preconditions': '',
+                  'Steps': '1. Tap Refine.', 'Expected result': 'Refined text shows.', 'Trace': '', 'Status': '', 'Setup': setup}
+        return {**values, **changes}
+
+    def test_setup_cell_runs_the_chain_with_its_params(self):
+        converted = self.si.convert_row(self.row('create_step2 | style=Chibi | avatar_name=Kai'), 'Android', PKG, 'P')['definition']
+        actions = converted['execution']['actions']
+        self.assertEqual([(a['block'], a.get('params')) for a in actions], [('create_step1', None), ('create_step2', {'style': 'Chibi', 'avatar_name': 'Kai'})])
+        self.assertEqual(converted['execution']['finish'], 'model')
+        self.assertTrue(converted['steps'].startswith(self.si.SETUP_NOTE + 'Step 2 of 3 with Chibi picked'))
+        self.assertIn(self.si.RUN_CASE + '\n1. Tap Refine.', converted['steps'])
+
+    def test_unknown_block_or_param_is_rejected_with_the_saved_ones(self):
+        with self.assertRaisesRegex(self.si.Rejected, 'Saved blocks: create_step1, create_step2'):
+            self.si.convert_row(self.row('create_faces'), 'Android', PKG, 'P')
+        with self.assertRaisesRegex(self.si.Rejected, "takes 'colour'|'colour'"):
+            self.si.convert_row(self.row('create_step2 | avatar_name=Kai | colour=red'), 'Android', PKG, 'P')
+        with self.assertRaisesRegex(self.si.Rejected, 'must be one of'):
+            self.si.convert_row(self.row('create_step2 | avatar_name=Kai | style=Pixel'), 'Android', PKG, 'P')
+        with self.assertRaisesRegex(self.si.Rejected, "needs the param 'avatar_name'"):
+            self.si.convert_row(self.row('create_step2'), 'Android', PKG, 'P')
+
+    def test_empty_setup_keeps_the_old_hash(self):
+        row = self.row('')
+        older = {key: value for key, value in row.items() if key != 'Setup'}
+        self.assertEqual(self.si.source_hash(row, PKG), self.si.source_hash(older, PKG))
+        self.assertNotIn('execution', self.si.convert_row(row, 'Android', PKG, 'P')['definition'])
+
+
+class BlockControlsTest(BlockStoreCase):
+    def test_controls_show_in_the_map_and_leave_old_fingerprints_alone(self):
+        plain = setup_blocks.save(step2_block())
+        self.assertEqual(plain['fingerprint'], setup_blocks.block_fingerprint({k: v for k, v in plain.items() if k != 'controls'}))
+        listed = setup_blocks.save(step2_block(controls=['Refine', 'Create her face']), expected_revision=1)
+        self.assertEqual(listed['revision'], 2)
+        self.assertIn('controls there: Refine, Create her face', setup_blocks.map_path('Android', PKG).read_text(encoding='utf-8'))
+
+    def test_bad_controls_are_refused(self):
+        with self.assertRaisesRegex(setup_blocks.BlockError, 'controls must be unique'):
+            setup_blocks.validate_block(step2_block(controls=['Next', 'Next']))
+
+
+class PickSetupTest(BlockStoreCase):
+    """A case without a Setup cell starts from the block its preconditions name (synthetic blocks)."""
+
+    def setUp(self):
+        super().setUp()
+        first = {'name': 'create_step1', 'platform': 'Android', 'package': PKG, 'starts_from': 'Home', 'ends_on': 'Step 1 of 3',
+                 'ends_on_text': 'Step 1 of 3', 'screen_names': ['step 1'], 'actions': [tap('open_create', 'Create avatar', wait_text='Step 1 of 3', timeout_ms=15000)]}
+        setup_blocks.save(first)
+        setup_blocks.save(step2_block(after='create_step1', starts_from='Step 1 of 3', screen_names=['step 2 Look', 'story sheet'], actions=step2_block()['actions'][1:]))
+        setup_blocks.save({'name': 'open_customize', 'platform': 'Android', 'package': PKG, 'starts_from': 'Home', 'ends_on': 'Customize', 'ends_on_text': 'Customize',
+                           'screen_names': ['Customize Info'], 'actions': [tap('edit', 'Edit', wait_text='Customize', timeout_ms=8000)]})
+
+    def test_deepest_named_block_with_choice_and_stated_params(self):
+        setup, notes = setup_blocks.pick_setup('Android', PKG, 'The user is on step 2 Look with Chibi selected. Test data: Avatar name: Kai.')
+        self.assertEqual(setup, 'create_step2 | style=Chibi | avatar_name=Kai')
+        self.assertEqual(notes, [])
+
+    def test_a_block_missing_a_param_falls_back_to_its_parent(self):
+        setup, notes = setup_blocks.pick_setup('Android', PKG, 'The user is on step 2 Look after step 1.')
+        self.assertEqual(setup, 'create_step1')
+        self.assertIn('create_step2 needs avatar_name', notes[0])
+
+    def test_names_on_separate_paths_pick_nothing(self):
+        setup, notes = setup_blocks.pick_setup('Android', PKG, 'The story sheet is open.\nCustomize Info (REQ-09)')
+        self.assertEqual(setup, '')
+        self.assertIn('different paths', notes[0])
+        self.assertEqual(setup_blocks.pick_setup('Android', PKG, 'The user has 5 tickets.'), ('', []))

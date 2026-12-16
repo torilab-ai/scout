@@ -39,7 +39,7 @@ from .execution_contract import decode_export, validate_execution
 from .capabilities import capabilities, diagnose
 
 
-from . import account_switch, actors, batch, project_report, setup_blocks, skill_import, uat_accounts
+from . import account_switch, actors, batch, library_sessions, project_report, setup_blocks, skill_import, uat_accounts
 mcp = FastMCP(PRODUCT_NAME, instructions=skill_import.INSTRUCTIONS)
 CASE_FIELDS = ("id", "revision", "goal", "steps", "expected")
 from .evidence import inventory as evidence_inventory, allowed as evidence_allowed
@@ -734,7 +734,13 @@ def import_generated_test_cases(workspace_id: str, platform: Literal['Android','
     Only LIVE rows with a settled expected result are saved. MOCK, STORE, BE, MANUAL, DEV and TBD rows are
     returned as held with the reason. Checkpoints are derived from the expected result. Steps come from the
     spec, so explore each case, then call mark_generated_case_explored. Re-importing unchanged rows writes nothing; changed rows update
-    by TC ID and keep saved starting conditions, sandbox and execution.
+    by TC ID and keep saved starting conditions, sandbox and execution. A case already explored also keeps its steps and
+    checkpoints; its result lists the changed spec fields under explored_kept for review.
+    A QC team test case file (rbt_manual_testing's tc_<feature>_<date>.md, one table headed # | Test Case |
+    Pre-condition | Steps | Expected | Test Data | Priority) is read the same way: pass it as csv_path or csv_text.
+    Its IDs become TC-<ticket>-<ID> (TC-5567-STY-01), modules the Trace, Test Data the preconditions' test data, and
+    Critical/High/Medium/Low P0/P1/P2/P2; rows that only check tracking or the CMS are held. When the app has setup
+    blocks, a row without a Setup cell starts from the block its preconditions name (warnings say which, or why none).
     """
     uuid.UUID(workspace_id)
     package, project = package.strip(), project.strip()
@@ -746,14 +752,15 @@ def import_generated_test_cases(workspace_id: str, platform: Literal['Android','
         raise ValueError("Provide exactly one of csv_path or csv_text.")
     if csv_path:
         path = Path(csv_path).expanduser()
-        if path.suffix.casefold() != '.csv' or not path.is_file():
-            raise ValueError(f"csv_path must be an existing .csv file: {path}")
+        if path.suffix.casefold() not in {'.csv', '.md'} or not path.is_file():
+            raise ValueError(f"csv_path must be an existing .csv or QC .md file: {path}")
         if path.stat().st_size > 5_000_000:
             raise ValueError("The CSV is larger than 5 MB.")
         csv_text = path.read_text(encoding='utf-8')
     elif len(csv_text.encode()) > 5_000_000:
         raise ValueError("The CSV is larger than 5 MB.")
-    plan = skill_import.plan_import(skill_import.parse_csv(csv_text), platform, package, project)
+    rows = skill_import.parse_qc_markdown(csv_text, Path(csv_path).name if csv_path else '') if skill_import.is_qc_markdown(csv_text) else skill_import.parse_csv(csv_text)
+    plan = skill_import.plan_import(rows, platform, package, project)
     stories = {entry['definition']['ticket_key'] for entry in plan['ready']} | {entry['story'] for entry in plan['held'] if entry['story']}
     client = _library_dashboard()
     existing: dict[str, dict[str, Any]] = {}
@@ -777,7 +784,8 @@ def import_generated_test_cases(workspace_id: str, platform: Literal['Android','
         response = _author_cases(workspace_id, batch, dry_run)
         for sent, outcome in zip(batch, response.get('results', [])):
             identity = skill_import.tc_id_of(sent['case']['title'])
-            results.append({**{key: value for key, value in outcome.items() if key != 'index'}, 'tc_id': identity, 'action': 'update' if entries[identity].get('id') else 'create', 'suite': sent['case']['suite'], 'checkpoints': len(sent['case']['checkpoints']), 'warnings': warnings[identity]})
+            results.append({**{key: value for key, value in outcome.items() if key != 'index'}, 'tc_id': identity, 'action': 'update' if entries[identity].get('id') else 'create', 'suite': sent['case']['suite'], 'checkpoints': len(sent['case']['checkpoints']), 'warnings': warnings[identity]}
+                           | ({'explored_kept': entries[identity]['explored_kept'], 'review': 'Explored on the device: its steps, checkpoints and path were kept. The spec changed in the listed fields; explore again if the behaviour changed.'} if 'explored_kept' in entries[identity] else {}))
     held = [{**entry, 'saved_case_id': existing[entry['tc_id']]['id']} if entry['tc_id'] in existing else entry for entry in plan['held']]
     return {'dry_run': dry_run, 'execution_started': False, 'steps_verified': False,
             'counts': {'to_save': len(results), 'unchanged': len(unchanged), 'held': len(held), 'rejected': len(plan['rejected'])},
@@ -809,8 +817,10 @@ def save_setup_block(block: dict[str, Any], expected_revision: int = 0) -> dict[
     wait_text, require_text, require_absent, reason or selector text; add "when":{"param":..,"equals":[..]} (or
     not_equals) to keep an action only for some values. PURCHASE_ENTRY and USE_BLOCK are not allowed inside a block.
     starts_from says where it can start, ends_on the screen and state it leaves and ends_on_text a literal text visible
-    there (all required); after names the block that must run just before it ('' if it starts on its own). Every save
-    rewrites the app's MAP.md next to the blocks.
+    there (all required); after names the block that must run just before it ('' if it starts on its own). controls
+    lists the control labels seen on the ends_on screen (from the snapshot), so test design names real controls in the
+    steps after the block; runs never read it. Every save rewrites the app's MAP.md next to the blocks, which
+    generate-test-cases reads to fill a case's Setup column.
     expected_revision is 0 for a new block, else the revision you read; every save adds a revision and every case
     that uses the block runs the new one from its next run. Saving identical content changes nothing. Never executes.
     """
@@ -1378,8 +1388,8 @@ def run_test_case(workspace_id: str, case_id: str, serial: str,
 def _suite_cases(client, workspace_id: str, project: str, suite: str, platform: str,
                  case_ids: list[str] | None) -> list[dict[str, Any]]:
     """The suite's cases for one platform, in run order: case_ids' order, else title/ID order."""
-    if case_ids is not None and (not 1<=len(case_ids)<=100 or len(set(case_ids))!=len(case_ids)):
-        raise ValueError('Select 1–100 unique case IDs in execution order.')
+    if case_ids is not None and (not 1<=len(case_ids)<=library_sessions.MAX_BATCH_CASES or len(set(case_ids))!=len(case_ids)):
+        raise ValueError(f'Select 1–{library_sessions.MAX_BATCH_CASES} unique case IDs in execution order.')
     available=[]
     cursor=None
     while True:
@@ -1388,14 +1398,12 @@ def _suite_cases(client, workspace_id: str, project: str, suite: str, platform: 
         available.extend(page['items'])
         cursor=page['next_cursor']
         if not cursor:break
-        if len(available)>=100:
-            if case_ids is None:raise ValueError('Suite exceeds 100 cases. Select an explicit subset.')
+        if len(available)>library_sessions.MAX_BATCH_CASES:
+            if case_ids is None:raise ValueError(f'Suite exceeds {library_sessions.MAX_BATCH_CASES} cases. Select an explicit subset.')
             # Fetch only selected definitions rather than truncate a larger suite.
             available=[client.library(action='case',workspace=workspace_id,case_id=i)['case'] for i in case_ids]
             break
     if case_ids is not None:
-        if not 1<=len(case_ids)<=100 or len(set(case_ids))!=len(case_ids):
-            raise ValueError('Select 1–100 unique case IDs in execution order.')
         lookup={c['id']:c for c in available}
         if any(i not in lookup for i in case_ids):raise ValueError('Selected cases must belong to this suite and platform.')
         chosen=[lookup[i] for i in case_ids]
@@ -1485,6 +1493,7 @@ def find_accounts(actor: str, styles: list[str] | None = None, min_tickets: int 
 
 def _check_suite(workspace_id: str, project: str, suite: str, platform: str, case_ids: list[str] | None, default_actor: str = '') -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     """The account report for a suite, and the saved cases it covers."""
+    default_actor = default_actor or actors.default_key()
     uuid.UUID(workspace_id)
     load_local_env()
     client = _library_dashboard()
@@ -1549,7 +1558,7 @@ def check_before_run(workspace_id: str, project: str, suite: str, platform: Lite
     """Check a suite's accounts before running it. Never touches a device, edits a case or starts a run. Sorts cases into
     ready, check_on_phone and needs_fix, and groups fixes so one answer settles many cases. This covers accounts only,
     not whether steps are right. runnable_case_ids are in actor order; run each actor's cases as their own
-    run_test_suite call after signing in that account. default_actor is used for cases that do not say. Show the user `fixes` and never pick an account for them.
+    run_test_suite call after signing in that account. default_actor is used for cases that do not say (empty: the actors file's default_actor). Show the user `fixes` and never pick an account for them.
     """
     return _check_suite(workspace_id, project, suite, platform, case_ids, default_actor)[0]
 
@@ -1570,10 +1579,12 @@ def run_suite_by_actor(workspace_id: str, project: str, suite: str, serial: str,
     Every case is attempted. One without a saved path is worked out on the screen from its steps, and its path is saved when
     it passes. A case that fails, is blocked or ends unclear is set aside and the next one starts. An unplugged phone pauses
     the batch until it is back, and a case the phone dropped during runs once more unless it may have spent tickets. `phone`
-    lists read-only warnings (screen off, Stay awake off, low battery, not authorized): relay them to the user. Unclear cases and accounts that could not be put in place get one more try at the end, except
+    lists read-only warnings (screen off, Stay awake off, low battery, not authorized): relay them to the user.
+    `case_warnings` groups case problems that end runs Inconclusive however the app behaves (a bundled checkpoint, no
+    text to type, steps never explored, another app needed): relay them with the plan, and fix the shared ones. Unclear cases and accounts that could not be put in place get one more try at the end, except
     cases that may have spent tickets. The finished session has `report`: every case passed, failed, or could not run with
     the reason, also noted on cases that have never run. ticket_limit is the total in-app tickets the stated costs may add up
-    to, by default tickets_needed; a case that states no cost may not spend any. default_actor names the account kind for cases that do not say.
+    to, by default tickets_needed; a case that states no cost may not spend any. default_actor names the account kind for cases that do not say; empty uses default_actor from data-profiles/actors.json.
     resume_session_id runs only the cases an interrupted session never reached. Twomi Android UAT only; for other apps
     use run_test_suite with keep_going=true.
     """
@@ -1607,7 +1618,9 @@ def run_suite_by_actor(workspace_id: str, project: str, suite: str, serial: str,
                'confirm_on_phone': [{'title': row['title'], 'why': row['why']} for row in usable if row['status'] == 'check_on_phone'],
                'plan': [{**group, 'cases': len(group['case_ids'])} for group in plan],
                # Read-only checks; they warn and never block, since the batch also waits for an unplugged phone.
-               'phone': batch.phone_readiness(serial, os.getenv('ADB_PATH') or 'adb')}
+               'phone': batch.phone_readiness(serial, os.getenv('ADB_PATH') or 'adb'),
+               # Case problems that end a run Inconclusive however the app behaves; they warn and never leave a case out.
+               'case_warnings': skill_import.group_case_warnings([saved[row['case_id']] for row in report['cases']])}
     if dry_run:
         return {'dry_run': True, 'execution_started': False, **summary}
     if summary['top_up']:

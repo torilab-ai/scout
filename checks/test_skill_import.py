@@ -225,6 +225,20 @@ class ItemsTest(unittest.TestCase):
         self.assertEqual(items[0]['case']['execution'], {'schema_version': 2})
         self.assertNotIn('sandbox', items[0]['case'])
 
+    def test_changed_row_keeps_explored_steps_and_checkpoints(self):
+        first = convert()['definition']
+        explored = first['preconditions'].replace(si.SPEC_STEPS, 'Steps: explored in run 20261216-1')
+        saved = {'revision': 6, 'title': first['title'], 'preconditions': explored, 'steps': '1. Tap Change next to Personality.', 'expected': first['expected'],
+                 'checkpoints': [{'id': 'chips', 'expected': '3 of 3', 'scope': 'final', 'required': True, 'method': 'text_present'}], 'execution': {'schema_version': 2, 'actions': [{'id': 'case_1'}]}}
+        items, _ = si.build_items(self.workspace, [convert(Title='Changed')], {'TC-6819-01': {'id': 'case-1'}}, lambda _: saved)
+        case = items[0]['case']
+        self.assertEqual(case['steps'], saved['steps'])
+        self.assertEqual(case['checkpoints'], saved['checkpoints'])
+        self.assertEqual(case['execution'], saved['execution'])
+        self.assertIn('Steps: explored in run 20261216-1', case['preconditions'])
+        self.assertNotIn(si.SPEC_STEPS, case['preconditions'])
+        self.assertEqual(items[0]['explored_kept'], ['title'])
+
     def test_batches_respect_item_and_size_limits(self):
         self.assertEqual([len(group) for group in si.batches([{'a': 1}] * 101)], [100, 1])
         self.assertEqual(len(si.batches([{'a': 'x' * 600}] * 2, max_chars=1000)), 2)
@@ -233,3 +247,93 @@ class ItemsTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class QuotedNumberTest(unittest.TestCase):
+    def test_number_inside_quoted_copy_is_not_an_item(self):
+        items = si.numbered_items('1. 3 chips are selected. 2. "That\'s 3. Tap one to swap it out." shows. 3. The custom chip is added.')
+        self.assertEqual(items, ['3 chips are selected.', '"That\'s 3. Tap one to swap it out." shows.', 'The custom chip is added.'])
+
+
+class NumberedExpectedTest(unittest.TestCase):
+    """CA-5567's cases.csv wrote Expected result as a numbered list; it once became one unjudgeable checkpoint."""
+
+    def test_numbered_expected_result_gets_one_checkpoint_per_item(self):
+        checkpoints = si.build_checkpoints('1. Step 2 opens.\n2. 4 previews show in Chibi look.\n3. My Companion is selected. Partner is not shown.')
+        self.assertEqual([(c['expected'], c['scope']) for c in checkpoints], [
+            ('Step 2 opens.', 'during_run'), ('4 previews show in Chibi look.', 'during_run'),
+            ('My Companion is selected. Partner is not shown.', 'final')])
+        inline = si.build_checkpoints('1. Create her face is disabled. 2. It is still disabled. 3. Create her face is enabled.')
+        self.assertEqual(len(inline), 3)
+
+    def test_a_number_inside_a_sentence_does_not_start_a_step(self):
+        self.assertEqual(si.split_steps('1. Go back to step 2. 2. Pick Chibi. 3. Go forward to step 3.'),
+                         '1. Go back to step 2.\n2. Pick Chibi.\n3. Go forward to step 3.')
+
+    def test_case_warnings_name_what_ends_runs_inconclusive(self):
+        bundled = {'checkpoints': [{'id': 'expected_1', 'method': 'classification', 'expected': '1. A opens.\n2. B shows.'}],
+                   'steps': '1. Type the description in the box.\n2. Tap Refine.', 'preconditions': f'The user is on Look.\n\n{si.SPEC_STEPS}',
+                   'execution': {'actions': [{'id': 'step1', 'operation': 'USE_BLOCK'}]}}
+        self.assertEqual(si.case_warnings(bundled), ['bundled_checkpoint', 'unexplored', 'no_text_to_type'])
+        explored = {'steps': '1. Type 299 characters. 2. Tap Upload a photo.', 'execution': {'actions': [{'id': 'case_1', 'operation': 'TYPE_TEXT'}]}}
+        self.assertEqual(si.case_warnings(explored), [])
+        ready = {'checkpoints': [{'id': 'a', 'method': 'text_present', 'expected': 'Step 2 of 3'}],
+                 'steps': '1. Type "silver hair".', 'preconditions': 'Steps: explored in run 1',
+                 'execution': {'actions': [{'id': 'case_1', 'operation': 'TAP'}]}}
+        self.assertEqual(si.case_warnings(ready), [])
+        self.assertIn('counted_text', si.case_warnings({'steps': '1. Type 299 characters.', 'preconditions': 'Test data: a to z'}))
+        self.assertIn('other_app', si.case_warnings({'steps': '1. Tap Upload a photo and pick one.'}))
+        grouped = si.group_case_warnings([{**bundled, 'title': 'A'}, {**bundled, 'title': 'B'}])
+        self.assertEqual(grouped[0]['warning'], 'bundled_checkpoint')
+        self.assertEqual(grouped[0]['titles'], ['A', 'B'])
+
+    def test_import_reports_case_warnings_but_not_unexplored(self):
+        plan = si.plan_import([row(**{'Expected result': '1. A opens.\n2. B shows.', 'Steps': '1. Type 299 characters 2. Tap Next'})], 'Android', 'com.example', 'Proj')
+        warnings = plan['ready'][0]['warnings']
+        self.assertIn(si.CASE_WARNINGS['counted_text'], warnings)
+        self.assertNotIn(si.CASE_WARNINGS['unexplored'], warnings)
+        self.assertEqual(len(plan['ready'][0]['definition']['checkpoints']), 2)
+
+
+QC_TABLE = '''# Test Cases: Create avatar styles
+
+Jira: CA-5567 (sub-tasks: CA-5749)
+
+| # | Test Case | Pre-condition | Steps | Expected | Test Data | Priority |
+|---|---|---|---|---|---|---|
+| **Module: Style Picker (REQ-02)** | | | | | | |
+| STY-03 | One style selected at a time | The user is on step 2 Look. Realistic is selected. | 1. Tap Anime.<br>2. Tap Chibi. | 1. Anime is selected.<br>2. Only Chibi is selected. | None | High |
+| **Module: Tracking (REQ-12)** | | | | | | |
+| TRK-01 | Style picked event | The user is on step 2 Look. | 1. Tap Anime. | 1. The event fires once. | None | Medium |
+| **Module: Entry Points (REQ-14)** | | | | | | |
+| ENT-06 | Start from the What's new card | A What's new card is set in CMS. | 1. Tap the card button. | 1. Step 1 of 3 opens. | Name: Mio | Critical |
+'''
+
+
+class QcMarkdownTest(unittest.TestCase):
+    """The QC team's rbt_manual_testing table read as import rows (synthetic table modelled on theirs)."""
+
+    def test_table_becomes_rows_in_the_csv_shape(self):
+        self.assertTrue(si.is_qc_markdown(QC_TABLE))
+        rows = si.parse_qc_markdown(QC_TABLE, 'tc_ca5567_create_avatar_styles_20261204.md')
+        self.assertEqual([row['ID'] for row in rows], ['TC-5567-STY-03', 'TC-5567-TRK-01', 'TC-5567-ENT-06'])
+        first = rows[0]
+        self.assertEqual((first['Story'], first['Priority'], first['Mode'], first['Trace']), ('CA-5567', 'P1', 'LIVE', 'Style Picker (REQ-02)'))
+        self.assertEqual(first['Steps'], '1. Tap Anime.\n2. Tap Chibi.')
+        self.assertEqual(first['Preconditions'], 'The user is on step 2 Look. Realistic is selected.')
+        self.assertEqual(rows[2]['Preconditions'], "A What's new card is set in CMS. Test data: Name: Mio")
+
+    def test_paired_expected_gives_a_checkpoint_per_step_and_tracking_is_held(self):
+        plan = si.plan_import(si.parse_qc_markdown(QC_TABLE, ''), 'Android', 'com.example.app', 'P')
+        self.assertEqual([entry['tc_id'] for entry in plan['held']], ['TC-5567-TRK-01'])
+        # A CMS setting in the preconditions is setup for an app case, not a CMS case.
+        ready = {entry['tc_id']: entry['definition'] for entry in plan['ready']}
+        self.assertEqual([(c['expected'], c['scope']) for c in ready['TC-5567-STY-03']['checkpoints']], [('Anime is selected.', 'during_run'), ('Only Chibi is selected.', 'final')])
+        self.assertIn('TC-5567-ENT-06', ready)
+        self.assertEqual(si.tc_id_of(ready['TC-5567-STY-03']['title']), 'TC-5567-STY-03')
+
+    def test_ticket_comes_from_the_file_name_without_a_jira_line(self):
+        rows = si.parse_qc_markdown(QC_TABLE.replace('Jira: CA-5567 (sub-tasks: CA-5749)', ''), 'tc_ca5567_x_20261204.md')
+        self.assertEqual(rows[0]['ID'], 'TC-5567-STY-03')
+        with self.assertRaisesRegex(ValueError, 'Cannot tell the ticket'):
+            si.parse_qc_markdown(QC_TABLE.replace('Jira: CA-5567 (sub-tasks: CA-5749)', ''), 'cases.md')

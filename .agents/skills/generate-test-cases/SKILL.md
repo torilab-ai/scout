@@ -31,6 +31,9 @@ Use any answers already given in the request; ask only for what's missing, in on
    - The **design** (a design link or an exported file) — optional; screen copy and states come from it.
    - A **decision log** (Confluence page where PO/BA record answers, e.g. "<Feature> — test decisions"). If none
      exists, offer to create one at the end.
+   - The app's **screen map**, when Scout has one: `setup-blocks/<platform>/<app id>/MAP.md` in the Scout checkout
+     (generated from saved setup blocks; each block names the screen it ends on and its controls). Read it for every
+     platform and app ID you design for; say "No screen map" in the Summary when there is none.
 3. **Delivery**: Markdown + CSV files (default), or a Confluence page (only with explicit OK — it publishes).
 
 List anything you couldn't open under "Not consulted". Never assume its content.
@@ -95,6 +98,20 @@ Every scripted case:
 Expected results are **observable**: the screen, the exact text quoted from the spec/design, and "no error message
 at the end" for success cases; negative cases name the screen they must end on.
 
+**Steps that match the app, when there is a screen map.** Scout replays saved paths; steps written from the spec
+alone describe screens and controls the app may not have, and those cases end Inconclusive. So, for each LIVE case:
+- **Setup** column: the deepest block in MAP.md whose end screen the case starts from, as `block | param=value | ...`
+  (for example `create_faces | style=Anime | description=Long silver hair, big blue eyes`). Scout runs that block's
+  whole chain first, so the Steps start on its end screen and never repeat the way there. Give every param marked
+  required; pick choices from the listed ones. Leave Setup empty when no block reaches the starting screen.
+- **Steps**: only what happens after that screen, naming controls with the labels the map and design use ("Tap
+  Change next to Personality", not "Open Personality"). One action per step. Give every value a step types in the
+  step or in Preconditions as `Test data:` — never "type 25 characters" without the 25 characters.
+- **Starting state**: if a step assumes a state the setup does not produce (3 chips already picked, an Anime avatar,
+  an unsaved edit), write the step that produces it, or put it in Preconditions as data the run must check.
+- A step that needs a screen or control the map does not show is fine — it comes from the spec — but add it to Open
+  questions as "confirm on the device" so it is explored before the batch.
+
 Fill [`templates/catalog.md`](templates/catalog.md):
 1. **Summary** — feature model, scope and out-of-scope, sources consulted / not consulted, counts per story × mode ×
    priority.
@@ -113,7 +130,8 @@ Fill [`templates/catalog.md`](templates/catalog.md):
 9. **Hand-off** — MOCK → whoever runs mocked-backend tests; LIVE/STORE → testers on the test environment with the listed accounts;
    BE → BE/ops with a tester; DEV → the developer; MANUAL and charters → testers.
 
-Export scripted cases to [`templates/cases.csv`](templates/cases.csv). Deliver as files or, with explicit OK, a
+Export scripted cases to [`templates/cases.csv`](templates/cases.csv), including the optional **Setup** column
+(empty when there is no screen map). Deliver as files or, with explicit OK, a
 Confluence page; never edit Jira tickets.
 
 ## Step 5 — Senior review before delivering
@@ -122,6 +140,8 @@ Confluence page; never edit Jira tickets.
 - Every AC is covered or explained; every coverage-map area is covered, chartered or marked not applicable.
 - One behaviour per case; deterministic preconditions; observable expected result; nothing invented; quoted copy
   comes from a source you opened.
+- With a screen map: every LIVE case has Setup unless no block fits; no step repeats the setup; every typed value is
+  given; every step names a control the map, design or spec shows.
 - Every TBD is in Open questions; with a contract, every endpoint and error code has a variant; without one, the
   Summary says "No API contract yet".
 - Show the user the summary, top risks and open questions, and agree scope before calling it done.

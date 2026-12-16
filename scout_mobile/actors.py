@@ -14,7 +14,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from .config import ROOT, fixed_uat_passwords, named_account
-from .skill_import import SOURCE_LABEL
+from .skill_import import RUN_CASE, SOURCE_LABEL
 
 ACTORS_FILE = ROOT / 'data-profiles' / 'actors.json'
 APPS_FILE = ROOT / 'data-profiles' / 'apps.json'
@@ -89,6 +89,18 @@ def load(path: Path | None = None) -> list[Actor]:
     return actors
 
 
+def default_key(path: Path | None = None) -> str:
+    """The actor for cases that do not say which account they need (`default_actor` in actors.json), or ''. QC tables
+    often leave the main test account unsaid ("The user is on step 2 Look")."""
+    path = path or ACTORS_FILE
+    if not path.is_file():
+        return ''
+    key = str(json.loads(path.read_text(encoding='utf-8')).get('default_actor') or '')
+    if key:
+        find(load(path), key)
+    return key
+
+
 def _write(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix('.tmp')
@@ -119,7 +131,8 @@ def save(value: dict[str, Any], dry_run: bool = True, path: Path | None = None) 
         warnings.append('No phrases: only cases that name this actor in account_role will use it.')
     if not dry_run:
         updated = [actor if item.key == actor.key else item for item in actors] if existing else [*actors, actor]
-        _write(path, {'version': 1, 'actors': [item.model_dump(exclude_defaults=True) for item in updated]})
+        default = default_key(path)
+        _write(path, {'version': 1, **({'default_actor': default} if default else {}), 'actors': [item.model_dump(exclude_defaults=True) for item in updated]})
     return {'dry_run': dry_run, 'action': 'update' if existing else 'create', 'actor': actor.model_dump(), 'warnings': warnings}
 
 
@@ -263,6 +276,30 @@ def pick_actor(case: dict[str, Any], actors: list[Actor]) -> dict[str, Any]:
     return {'actor': actor.key, 'why': f'The preconditions say "{phrases[0]}".'}
 
 
+_STATED_SPEND = re.compile(r'(?<![\w.])(\d{1,5})\s+(?:tickets?|credits?)\s+(?:is|are)\s+(?:taken|charged|used|deducted|spent)\b'
+                           r'|\b(?:takes|charges|costs|uses|spends)\s+(?:about\s+)?(\d{1,5})\s+(?:tickets?|credits?)\b', re.I)
+
+
+def spend_estimate(case: dict[str, Any]) -> int:
+    """Tickets a case may spend: the most of what it states ("spends 2 tickets", "1 ticket is taken") and of its own steps
+    that tap a spending control from data-profiles/apps.json (one ticket each unless the step says more). QC tables rarely
+    state a cost; they say "Tap Bring to life"."""
+    preconditions = stated_needs(case)
+    stated = [int(value) for value in re.findall(r'\bspends (?:about )?(\d{1,5}) (?:ticket|credit)', preconditions)]
+    stated += [int(a or b) for a, b in _STATED_SPEND.findall(str(case.get('expected') or ''))]
+    patterns = spend_labels(str(case.get('app_id') or ''))
+    tapped = 0
+    # Setup text before "Then run the case:" belongs to the saved path; "Look at the Bring to life button" spends nothing.
+    for line in str(case.get('steps') or '').split(RUN_CASE)[-1].splitlines():
+        if not (tap := re.search(r'\b(?:tap|taps|tapped|press|click)\s+(?:on\s+)?(?:the\s+)?["\u201c]?(.+)', line, re.I)):
+            continue
+        label = tap[1].strip(' ."\u201d')
+        if any(re.search(pattern, label, re.I) for pattern in patterns):
+            price = re.search(r'(\d{1,5})\s+tickets?\b', label)
+            tapped += int(price[1]) if price else 1
+    return max([tapped, *stated], default=0)
+
+
 def case_conditions(case: dict[str, Any], styles: list[str]) -> dict[str, Any]:
     """What this case needs beyond its actor: tickets it names or spends, and styles of avatars it must already have."""
     text = stated_needs(case)
@@ -273,8 +310,10 @@ def case_conditions(case: dict[str, Any], styles: list[str]) -> dict[str, Any]:
     found = [style for style in styles if re.search(rf'(?<!\w){re.escape(style.replace("_", " "))}\s+avatars?(?!\w)', text)]
     if listed := re.search(r'\bavatars: ([^.]+)', text):
         found += [style for style in styles if _has(style.replace('_', ' '), listed[1]) and style not in found]
-    spends = re.search(r'\bspends (?:about )?(\d{1,5}) (?:ticket|credit)', text)
-    return {'min_tickets': max(amounts, default=0), 'max_tickets': min(limits, default=None), 'styles': found, 'spends': int(spends[1]) if spends else 0,
+    # "The user has 0 tickets. Tap Bring to life" tests the not-enough flow: a case cannot spend more than it says the user holds.
+    held = [*([max(amounts)] if amounts else []), *limits]
+    spends = min([spend_estimate(case), *held])
+    return {'min_tickets': max(amounts, default=0), 'max_tickets': min(limits, default=None), 'styles': found, 'spends': spends,
             'phone_check': ' '.join(message for phrase, message in NOT_LOOKED_UP.items() if _has(phrase, text))}
 
 

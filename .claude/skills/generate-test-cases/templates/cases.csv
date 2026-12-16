@@ -1,2 +1,2 @@
-ID,Title,Story,Priority,Mode,Negative,Preconditions,Steps,Expected result,Trace,Status
-TC-0000-01,Example: user opens My orders from the home screen,PROJ-0000,P0,LIVE,no,"Signed-in user with one active order","1. Open the home screen 2. Tap My orders","My orders lists the order with its status; no error message at the end",PROJ-0000 AC1,Not run
+ID,Title,Story,Priority,Mode,Negative,Preconditions,Steps,Expected result,Trace,Status,Setup
+TC-0000-01,Example: user opens My orders from the home screen,PROJ-0000,P0,LIVE,no,"Signed-in user with one active order","1. Open the home screen 2. Tap My orders","My orders lists the order with its status; no error message at the end",PROJ-0000 AC1,Not run,

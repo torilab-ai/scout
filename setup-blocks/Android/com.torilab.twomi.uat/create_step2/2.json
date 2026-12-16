@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "name": "create_step2",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Types the name, picks Female, goes to Step 2 and picks the style. Realistic is preselected, so it taps nothing; Chibi first swipes the style row. From the CA-5567 setup generator.",
+  "starts_from": "An empty Step 1 of 3 of the create avatar flow (create_step1).",
+  "ends_on": "Step 2 of 3 (Look) for {{name}}, Female, with {{style}} selected and the description empty.",
+  "ends_on_text": "Step 2 of 3",
+  "after": "create_step1",
+  "params": [
+    {
+      "name": "name",
+      "description": "Avatar name typed in Step 1; pass the same name to every block in the chain.",
+      "default": "Mio",
+      "choices": []
+    },
+    {
+      "name": "style",
+      "description": "Style picked in Step 2.",
+      "default": "Realistic",
+      "choices": [
+        "Realistic",
+        "Anime",
+        "Chibi",
+        "Animal",
+        "3D Game"
+      ]
+    }
+  ],
+  "controls": [],
+  "screen_names": [
+    "step 2",
+    "step 2 Look",
+    "Step 2 of 3"
+  ],
+  "actions": [
+    {
+      "id": "type_name",
+      "operation": "TYPE_TEXT",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "class_name": "android.widget.EditText"
+      },
+      "text": "{{name}}"
+    },
+    {
+      "id": "pick_female",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Female"
+      },
+      "appear_ms": 5000
+    },
+    {
+      "id": "next_to_step2",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Next"
+      },
+      "appear_ms": 5000,
+      "wait_text": "Step 2 of 3",
+      "timeout_ms": 10000
+    },
+    {
+      "id": "reveal_chibi",
+      "operation": "SWIPE",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "3D Game"
+      },
+      "direction": "left",
+      "wait_text": "Chibi",
+      "timeout_ms": 8000,
+      "travel": [
+        0.95,
+        0.05
+      ],
+      "when": {
+        "param": "style",
+        "equals": [
+          "Chibi"
+        ]
+      }
+    },
+    {
+      "id": "pick_style",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "{{style}}"
+      },
+      "appear_ms": 5000,
+      "when": {
+        "param": "style",
+        "not_equals": [
+          "Realistic"
+        ]
+      }
+    }
+  ],
+  "revision": 2,
+  "fingerprint": "f11f9e43aaa233e9f69f6e01553e7f3c09c7e83c182e9497225a0f40b0576199",
+  "saved_at": "2026-12-16T05:14:07+00:00"
+}
