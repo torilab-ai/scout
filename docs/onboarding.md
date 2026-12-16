@@ -85,7 +85,7 @@ Do this after every `git pull` of `develop`. It takes a few minutes; finished st
    | Key | What |
    |---|---|
    | `SCOUT_UAT_TEST_PASSWORD` | The shared UAT test-account password, from your QA lead |
-   | `SCOUT_UAT_TEST_PASSWORD_2` | Only if some accounts use a second password |
+   | `SCOUT_UAT_TEST_PASSWORD_2`, `_3`, … | Every other password QA's accounts use; Scout finds each account's own |
    | `SCOUT_UAT_DB_URL` | Read-only UAT database login, from your QA lead |
    | `TYPESAFE_API_KEY` | Already set if Scout ran before |
    | `SCOUT_GUARDS` | `off` (the default), so runs are not blocked by the ticket limit or the app boundary |
