@@ -22,6 +22,7 @@ import json
 import re
 import secrets
 import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from pathlib import Path
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -52,6 +53,8 @@ MAX_SNAPSHOTS = 16
 FOCUS_SETTLE_SECONDS = 2.5
 MAX_ACTIONS = 200
 IDLE_SECONDS = 15 * 60
+SYNC_WAIT_SECONDS = 20  # how long mobile_session_end waits for the dashboard save before replying
+_SYNC_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix='scout-session-sync')
 TEXT_LIMIT = 4000
 # Billing and credential surfaces can never be declared as allowed packages. The Play billing sheet is reachable only
 # through allow_store_checkout, and only while it shows a test card.
@@ -1441,7 +1444,7 @@ def _expire() -> None:
     for session in idle:
         with session.lock:session.close(f'Ended after {IDLE_SECONDS // 60} idle minutes.')
         with _REGISTRY:_SESSIONS.pop(session.id, None)
-        if on_session_end:on_session_end(session.run_id)
+        if on_session_end:_SYNC_POOL.submit(on_session_end, session.run_id)  # not on the caller's reply
 
 
 def start(platform: str, package: str, serial: str, adb: str = 'adb', title: str = '', allow_consent: bool = True, launch: bool = True,
@@ -1512,7 +1515,18 @@ def end(session_id: str) -> dict[str, Any]:
         return DriverError('SESSION_NOT_FOUND', 'No active driver session has that ID.', retry='never').envelope('session_end')
     with session.lock:
         data = session.close('Ended by the host.')
-    return ok('session_end', {**data, 'dashboard': on_session_end(session.run_id)} if on_session_end else data)
+    if not on_session_end:
+        return ok('session_end', data)
+    # Uploading every screenshot can take a while (or the dashboard may be starting); the session has already ended
+    # and released the device, so do not hold the reply on it for long.
+    saving = _SYNC_POOL.submit(on_session_end, session.run_id)
+    try:
+        dashboard = saving.result(timeout=SYNC_WAIT_SECONDS)
+    except FutureTimeout:
+        dashboard = {'saving': f'Still saving to the dashboard in the background after {SYNC_WAIT_SECONDS}s. '
+                               f'The local result is complete; call sync_run_result with run_id {session.run_id} '
+                               'later if the run does not appear.'}
+    return ok('session_end', {**data, 'dashboard': dashboard})
 
 
 def sessions() -> list[dict[str, Any]]:

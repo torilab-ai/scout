@@ -2321,12 +2321,31 @@ def get_run_screenshot(run_id: str, filename: str) -> Image:
     return Image(data=path.read_bytes(), format="png")
 
 
+def _run_tools_in_threads() -> None:
+    """FastMCP calls a plain `def` tool on its event loop, so one slow device call held every other request (a
+    second agent's calls, pings, cancellations) until it returned. Run each one in a worker thread instead; the
+    driver's per-session locks and the device lease keep calls on one phone in order."""
+    import anyio.to_thread
+    from functools import wraps
+
+    def threaded(fn):
+        @wraps(fn)
+        async def call(**kwargs):
+            return await anyio.to_thread.run_sync(lambda: fn(**kwargs))
+        return call
+
+    for tool in mcp._tool_manager.list_tools():
+        if not tool.is_async:
+            tool.fn, tool.is_async = threaded(tool.fn), True
+
+
 def main() -> None:
     global AUTO_SYNC
     load_local_env()
     from . import driver
     AUTO_SYNC = True
     driver.on_session_end = _sync_finished
+    _run_tools_in_threads()
     mcp.run(transport="stdio")
 
 
