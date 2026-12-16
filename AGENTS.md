@@ -82,9 +82,10 @@ mobile testing workflow for this repository.
   `serial`, a concise goal, and a bounded `max_steps`, ground steps in observed
   controls, and inspect `get_run_result` and `get_run_screenshot` before turning the
   discovered path into a reusable test.
-- Convert `generate-test-cases` output (`cases.csv`) only with
-  `import_generated_test_cases`, dry run first, and never map it by hand. Report
-  its held, rejected and `setup_required` rows. Then run the whole suite as a batch (below): a first
+- Convert `generate-test-cases` output (`cases.csv`) and QC team test case lists (their `tc_*.md`, the same table as a
+  `.csv`, or a Google Sheets link as `sheet_url`) only with `import_generated_test_cases`, dry run first, and never
+  map them by hand. Report
+  their held, rejected and `setup_required` rows. Then run the whole suite as a batch (below): a first
   passing run saves the case's path by itself. Explore by hand only the cases the batch could not
   finish: turn the confirmed path into a typed execution with `draft_typed_path`, then record it with
   `mark_generated_case_explored`, including starting conditions and `control_state` or

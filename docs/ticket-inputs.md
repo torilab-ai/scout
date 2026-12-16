@@ -42,7 +42,15 @@ Most of the work for a ticket happens once, when you set it up. After that, ever
 
 The QC team's `rbt_manual_testing` skill writes `06-test-plans/test-cases/tc_<feature>_<date>.md` in their project repo: one
 table with the columns `# | Test Case | Pre-condition | Steps | Expected | Test Data | Priority`. Scout reads that file as it
-is. Don't rewrite it as a CSV, and don't edit their file: QC owns it.
+is, in whichever form you have it:
+
+- the `.md` file;
+- a `.csv` with the same columns (for example the table downloaded from a sheet);
+- a Google Sheets link. Scout reads the tab the link points at, so share the sheet as "Anyone with the link: Viewer", or
+  download that tab as CSV and give the file instead.
+
+If neither a `Jira: CA-5567` line nor the file or sheet name (`tc_ca5567_…`) shows the ticket, tell the assistant the
+ticket key. Don't rewrite the cases, and don't edit their file: QC owns it.
 
 Ask your assistant, for example:
 

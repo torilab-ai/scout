@@ -58,8 +58,9 @@ _LIMITATIONS = (
 
 INSTRUCTIONS = (
     'Output from the generate-test-cases skill (a cases.csv with TC-<ticket>-<NN> IDs) is the standard input for saved '
-    'Scout cases, and so is a QC team test case file (tc_<feature>_<date>.md from rbt_manual_testing, one table headed '
-    '# | Test Case | Pre-condition | Steps | Expected | Test Data | Priority): pass the .md as csv_path. Always convert '
+    'Scout cases, and so is a QC team test case list (tc_<feature>_<date>.md from rbt_manual_testing, one table headed '
+    '# | Test Case | Pre-condition | Steps | Expected | Test Data | Priority), as a .md or .csv file (csv_path) or a Google '
+    'Sheets link (sheet_url). Always convert '
     'them with import_generated_test_cases, dry run first; never map them by hand. Report held and rejected rows to the '
     'user. To run a ticket, run its whole suite as one batch (run_suite_by_actor for Twomi Android UAT, else '
     'run_test_suite with keep_going=true). Read get_test_case_template before authoring any other case. '
@@ -120,26 +121,52 @@ def _cells(line: str) -> list[str]:
     return [part.replace('\\|', '|').strip() for part in parts[1:-1]]
 
 
-def parse_qc_markdown(text: str, file_name: str = '') -> list[dict[str, Any]]:
+def _qc_ticket(lines: list[str], file_name: str, ticket: str) -> tuple[str, str]:
+    """(story, number) from an explicit ticket, a `Jira: KEY-123` line near the top, or a tc_<key><number> file name."""
+    if ticket:
+        if not (given := _TICKET.fullmatch(ticket.strip().upper())):
+            raise ValueError(f'ticket must look like CA-5567, not {ticket!r}.')
+        return given.group(0), given.group(2)
+    header = next((match for line in lines[:40] if line.strip().strip('|,"').lower().startswith('jira:') and (match := _TICKET.search(line))), None)
+    if header:
+        return header.group(0), header.group(2)
+    if named := re.search(r'tc[_ -]?([a-z]{2,10})[_ -]?(\d+)', file_name, re.I):
+        return f'{named.group(1).upper()}-{named.group(2)}', named.group(2)
+    raise ValueError('Cannot tell the ticket: pass ticket (for example CA-5567), or add a "Jira: CA-5567" line, or name the file tc_ca5567_….')
+
+
+def _qc_row(values: dict[str, str], module: str, story: str, number: str) -> dict[str, Any]:
+    """One QC table row in the generate-test-cases CSV shape."""
+    values = {key: value.replace('<br>', '\n').replace('<br/>', '\n').strip() for key, value in values.items()}
+    data = values['Test Data'] if values['Test Data'].casefold() not in {'', 'none', '-', 'n/a'} else ''
+    row = {'ID': f'TC-{number}-{values["#"]}', 'Title': values['Test Case'], 'Story': story,
+           'Priority': QC_PRIORITY.get(values['Priority'].upper(), values['Priority']), 'Mode': 'LIVE', 'Negative': '',
+           'Preconditions': ' '.join(part for part in (values['Pre-condition'], f'Test data: {data}' if data else '') if part),
+           'Steps': values['Steps'], 'Expected result': values['Expected'], 'Trace': module, 'Status': '', 'Setup': ''}
+    # What the case does, not what it needs first: a CMS setting in the preconditions is setup for an app case.
+    about = ' '.join((module, values['Test Case'], values['Steps']))
+    if reason := next((why for pattern, why in _QC_HELD if pattern.search(about)), ''):
+        row['_held'] = reason
+    return row
+
+
+def _qc_header(cells: list[str]) -> bool:
+    return [cell.strip().casefold() for cell in cells[:len(QC_COLUMNS)]] == [name.casefold() for name in QC_COLUMNS]
+
+
+def parse_qc_markdown(text: str, file_name: str = '', ticket: str = '') -> list[dict[str, Any]]:
     """Rows in the generate-test-cases CSV shape from a QC team table, so the same import, checks and re-import rules
-    apply. Ticket from the file's `Jira:` line (else its name); module rows become the Trace; Test Data joins the
+    apply. Ticket from `ticket`, the file's `Jira:` line, or its name; module rows become the Trace; Test Data joins the
     preconditions as `Test data:`; <br> becomes a line break. There is no Mode column: every row is LIVE unless it only
     checks tracking or the CMS, which are held with the reason."""
-    header = next((match for line in text.splitlines()[:40] if line.lower().startswith('jira:') and (match := _TICKET.search(line))), None)
-    named = re.search(r'tc_([a-z]{2,10})(\d+)', file_name)
-    if header:
-        story, number = header.group(0), header.group(2)
-    elif named:
-        story, number = f'{named.group(1).upper()}-{named.group(2)}', named.group(2)
-    else:
-        raise ValueError('Cannot tell the ticket: the file has no "Jira: <KEY-123>" line and its name has no tc_<key><number>.')
+    story, number = _qc_ticket(text.splitlines(), file_name, ticket)
     rows, module, in_table = [], '', False
     for line in text.splitlines():
         if not line.startswith('|'):
             in_table = in_table and not line.strip() == ''
             continue
         cells = _cells(line)
-        if cells[:len(QC_COLUMNS)] == list(QC_COLUMNS):
+        if _qc_header(cells):
             in_table = True
             continue
         if not in_table or all(set(cell) <= set('-: ') for cell in cells):
@@ -149,20 +176,73 @@ def parse_qc_markdown(text: str, file_name: str = '') -> list[dict[str, Any]]:
             continue
         if not _QC_ID.match(cells[0]) or len(cells) < len(QC_COLUMNS):
             continue
-        values = dict(zip(QC_COLUMNS, (cell.replace('<br>', '\n').replace('<br/>', '\n') for cell in cells)))
-        data = values['Test Data'] if values['Test Data'].strip().casefold() not in {'', 'none', '-', 'n/a'} else ''
-        row = {'ID': f'TC-{number}-{values["#"]}', 'Title': values['Test Case'], 'Story': story,
-               'Priority': QC_PRIORITY.get(values['Priority'].strip().upper(), values['Priority']), 'Mode': 'LIVE', 'Negative': '',
-               'Preconditions': ' '.join(part for part in (values['Pre-condition'], f'Test data: {data}' if data else '') if part),
-               'Steps': values['Steps'], 'Expected result': values['Expected'], 'Trace': module, 'Status': '', 'Setup': ''}
-        # What the case does, not what it needs first: a CMS setting in the preconditions is setup for an app case.
-        about = ' '.join((module, values['Test Case'], values['Steps']))
-        if reason := next((why for pattern, why in _QC_HELD if pattern.search(about)), ''):
-            row['_held'] = reason
-        rows.append(row)
+        rows.append(_qc_row(dict(zip(QC_COLUMNS, cells)), module, story, number))
     if not rows:
         raise ValueError('No test case rows found under a "| # | Test Case | Pre-condition | ..." header.')
     return rows
+
+
+def parse_qc_csv(text: str, file_name: str = '', ticket: str = '') -> list[dict[str, Any]]:
+    """The QC table exported as CSV, or a Google Sheet in the same columns. The header row may follow title rows; a row
+    whose first cell is "Module: X" (bold or not) sets the Trace for the rows below it."""
+    table = list(csv.reader(io.StringIO(text.lstrip('\ufeff'), newline='')))
+    start = next((index for index, cells in enumerate(table) if _qc_header(cells)), None)
+    if start is None:
+        raise ValueError('No "# | Test Case | Pre-condition | Steps | Expected | Test Data | Priority" header row.')
+    story, number = _qc_ticket([','.join(cells) for cells in table[:start + 1]], file_name, ticket)
+    rows, module = [], ''
+    for cells in table[start + 1:]:
+        first = (cells[0] if cells else '').strip()
+        if found := re.match(r'^\**\s*Module:\s*(.+?)\s*\**$', first):
+            module = found.group(1).strip()
+            continue
+        if _QC_ID.match(first) and len(cells) >= len(QC_COLUMNS):
+            rows.append(_qc_row(dict(zip(QC_COLUMNS, [first, *cells[1:len(QC_COLUMNS)]])), module, story, number))
+    if not rows:
+        raise ValueError('No test case rows (IDs such as STY-01) under the QC header row.')
+    return rows
+
+
+def read_rows(text: str, file_name: str = '', ticket: str = '') -> list[dict[str, Any]]:
+    """Import rows from any input a tester brings: the QC team's markdown table, a CSV or Google Sheet in the QC
+    columns, or the generate-test-cases cases.csv."""
+    if is_qc_markdown(text):
+        return parse_qc_markdown(text, file_name, ticket)
+    first = text.lstrip('\ufeff').splitlines()[:40]
+    if any(_qc_header(cells) for cells in csv.reader(first)):
+        return parse_qc_csv(text, file_name, ticket)
+    return parse_csv(text)
+
+
+_SHEET = re.compile(r'^https://docs\.google\.com/spreadsheets/d/([A-Za-z0-9_-]{20,})(?:/[^?#]*)?(?:[?#].*)?$')
+
+
+def fetch_sheet(url: str, timeout: float = 30) -> tuple[str, str]:
+    """(CSV text, sheet title) of the tab a Google Sheets link points at, through Google's CSV export. Works for sheets
+    shared as "anyone with the link"; a private sheet answers with a sign-in page, which is refused with what to do."""
+    import urllib.error, urllib.request
+    match = _SHEET.match(url.strip())
+    if not match:
+        raise ValueError('sheet_url must be a https://docs.google.com/spreadsheets/d/<id>/… link.')
+    gid = re.search(r'[#&?]gid=(\d+)', url)
+    export = f'https://docs.google.com/spreadsheets/d/{match.group(1)}/export?format=csv' + (f'&gid={gid.group(1)}' if gid else '')
+    private = ('The sheet is not shared for reading by link. Share it as "Anyone with the link: Viewer", or use File → Download → '
+               'Comma-separated values (.csv) and pass that file as csv_path.')
+    try:
+        with urllib.request.urlopen(urllib.request.Request(export, headers={'User-Agent': 'scout-import'}), timeout=timeout) as response:
+            body = response.read(5_000_001)
+            kind, disposition = response.headers.get('Content-Type', ''), response.headers.get('Content-Disposition', '')
+    except urllib.error.HTTPError as exc:
+        raise ValueError(private if exc.code in {401, 403, 404} else f'Google Sheets answered {exc.code}.') from None
+    except urllib.error.URLError as exc:
+        raise ValueError(f'Could not reach Google Sheets: {exc.reason}.') from None
+    if len(body) > 5_000_000:
+        raise ValueError('The sheet export is over 5 MB.')
+    if 'text/csv' not in kind:
+        raise ValueError(private)
+    title = re.search(r"filename\*=UTF-8''([^;]+)|filename=\"([^\"]+)\"", disposition)
+    from urllib.parse import unquote
+    return body.decode('utf-8'), unquote((title.group(1) or title.group(2)) if title else '')
 
 
 def parse_csv(text: str) -> list[dict[str, Any]]:

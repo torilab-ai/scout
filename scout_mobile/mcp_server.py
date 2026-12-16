@@ -728,7 +728,8 @@ def import_test_cases(workspace_id: str, items: list[dict[str, Any]], dry_run: b
 
 
 @mcp.tool()
-def import_generated_test_cases(workspace_id: str, platform: Literal['Android','iOS'], package: str, project: str, csv_path: str | None = None, csv_text: str | None = None, dry_run: bool = True) -> dict[str, Any]:
+def import_generated_test_cases(workspace_id: str, platform: Literal['Android','iOS'], package: str, project: str, csv_path: str | None = None, csv_text: str | None = None, dry_run: bool = True,
+                                sheet_url: str | None = None, ticket: str = '') -> dict[str, Any]:
     """The standard way to save generate-test-cases output; never map that CSV by hand. Pass the skill's cases.csv
     as csv_path, or csv_text when the file is not on this machine. Dry-run by default; never executes.
     Only LIVE rows with a settled expected result are saved. MOCK, STORE, BE, MANUAL, DEV and TBD rows are
@@ -737,7 +738,10 @@ def import_generated_test_cases(workspace_id: str, platform: Literal['Android','
     by TC ID and keep saved starting conditions, sandbox and execution. A case already explored also keeps its steps and
     checkpoints; its result lists the changed spec fields under explored_kept for review.
     A QC team test case file (rbt_manual_testing's tc_<feature>_<date>.md, one table headed # | Test Case |
-    Pre-condition | Steps | Expected | Test Data | Priority) is read the same way: pass it as csv_path or csv_text.
+    Pre-condition | Steps | Expected | Test Data | Priority) is read the same way, whatever form the tester brings: the
+    .md, a .csv in those columns, or a Google Sheets link as sheet_url (the tab the link points at; the sheet must be
+    shared as "anyone with the link", else download it as CSV). ticket (CA-5567) is needed when neither a "Jira:" line
+    nor the file or sheet name (tc_ca5567_…) gives it.
     Its IDs become TC-<ticket>-<ID> (TC-5567-STY-01), modules the Trace, Test Data the preconditions' test data, and
     Critical/High/Medium/Low P0/P1/P2/P2; rows that only check tracking or the CMS are held. When the app has setup
     blocks, a row without a Setup cell starts from the block its preconditions name (warnings say which, or why none).
@@ -748,18 +752,21 @@ def import_generated_test_cases(workspace_id: str, platform: Literal['Android','
         raise ValueError("package must be a valid app package or bundle ID.")
     if not project or len(project) > 100:
         raise ValueError("project must be 1–100 characters.")
-    if bool(csv_path) == bool(csv_text):
-        raise ValueError("Provide exactly one of csv_path or csv_text.")
-    if csv_path:
+    if sum(map(bool, (csv_path, csv_text, sheet_url))) != 1:
+        raise ValueError("Provide exactly one of csv_path, csv_text or sheet_url.")
+    source_name = ''
+    if sheet_url:
+        csv_text, source_name = skill_import.fetch_sheet(sheet_url)
+    elif csv_path:
         path = Path(csv_path).expanduser()
         if path.suffix.casefold() not in {'.csv', '.md'} or not path.is_file():
             raise ValueError(f"csv_path must be an existing .csv or QC .md file: {path}")
         if path.stat().st_size > 5_000_000:
             raise ValueError("The CSV is larger than 5 MB.")
-        csv_text = path.read_text(encoding='utf-8')
+        csv_text, source_name = path.read_text(encoding='utf-8'), path.name
     elif len(csv_text.encode()) > 5_000_000:
         raise ValueError("The CSV is larger than 5 MB.")
-    rows = skill_import.parse_qc_markdown(csv_text, Path(csv_path).name if csv_path else '') if skill_import.is_qc_markdown(csv_text) else skill_import.parse_csv(csv_text)
+    rows = skill_import.read_rows(csv_text, source_name, ticket)
     plan = skill_import.plan_import(rows, platform, package, project)
     stories = {entry['definition']['ticket_key'] for entry in plan['ready']} | {entry['story'] for entry in plan['held'] if entry['story']}
     client = _library_dashboard()

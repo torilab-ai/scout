@@ -938,7 +938,11 @@ Inconclusive runs carry a review note in `notes`.
 
 **QC team files.** The same tool reads a QC team test case file as it is: the `tc_<feature>_<date>.md` that the
 `rbt_manual_testing` skill writes, with one table headed `# | Test Case | Pre-condition | Steps | Expected | Test Data |
-Priority`. Pass it as `csv_path` (a `.md` file) or `csv_text`. The ticket comes from the file's `Jira:` line, or else from its
+Priority`. Pass it in whatever form the tester has: the `.md` or a `.csv` export of the same columns as `csv_path` (or
+`csv_text`), or a Google Sheets link as `sheet_url`. A sheet is read through Google's CSV export of the tab the link points
+at, so it must be shared as "Anyone with the link: Viewer"; otherwise download it as CSV. In a CSV or sheet, title rows may
+come before the header, and a row whose first cell is `Module: X` sets the module. Pass `ticket` (`CA-5567`) when no
+`Jira:` line or `tc_ca5567…` name gives it. The ticket comes from the file's `Jira:` line, or else from its
 name (`tc_ca5567_…`). IDs become `TC-<ticket>-<ID>` (`TC-5567-STY-01`), so a later re-import updates the same case.
 Module rows become the Trace, Test Data joins the preconditions as `Test data:`, and Critical, High, Medium and Low
 become P0, P1, P2 and P2. The table has no Mode column, so every row is LIVE except rows whose title, module or steps

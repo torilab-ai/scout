@@ -1,5 +1,6 @@
 """generate-test-cases CSV conversion. Synthetic inputs only; no device or dashboard is used."""
 import unittest
+import unittest.mock
 from unittest.mock import patch
 
 from scout_mobile import skill_import as si
@@ -337,3 +338,55 @@ class QcMarkdownTest(unittest.TestCase):
         self.assertEqual(rows[0]['ID'], 'TC-5567-STY-03')
         with self.assertRaisesRegex(ValueError, 'Cannot tell the ticket'):
             si.parse_qc_markdown(QC_TABLE.replace('Jira: CA-5567 (sub-tasks: CA-5749)', ''), 'cases.md')
+
+
+class QcCsvAndSheetTest(unittest.TestCase):
+    """The QC table as CSV or a Google Sheet (synthetic data; the network is mocked)."""
+
+    CSV = ('Create avatar styles,,,,,,\n'
+           'Jira: CA-5567,,,,,,\n'
+           '#,Test Case,Pre-condition,Steps,Expected,Test Data,Priority\n'
+           'Module: Style Picker (REQ-02),,,,,,\n'
+           'STY-03,One style selected at a time,The user is on step 2 Look. Realistic is selected.,"1. Tap Anime.\n2. Tap Chibi.","1. Anime is selected.\n2. Only Chibi is selected.",None,High\n'
+           '**Module: Tracking (REQ-12)**,,,,,,\n'
+           'TRK-01,Style picked event,The user is on step 2 Look.,1. Tap Anime.,1. The event fires once.,None,Medium\n')
+
+    def test_csv_matches_the_markdown_reading(self):
+        from_csv = si.read_rows(self.CSV)
+        from_md = si.read_rows(QC_TABLE, 'tc_ca5567_x.md')
+        self.assertEqual([row['ID'] for row in from_csv], ['TC-5567-STY-03', 'TC-5567-TRK-01'])
+        self.assertEqual(from_csv[0], from_md[0])
+        self.assertIn('_held', from_csv[1])
+
+    def test_ticket_from_argument_or_name(self):
+        body = self.CSV.replace('Jira: CA-5567,,,,,,\n', '')
+        self.assertEqual(si.read_rows(body, 'TC CA5567 - Cases.csv')[0]['ID'], 'TC-5567-STY-03')
+        self.assertEqual(si.read_rows(body, 'cases.csv', 'ca-5568')[0]['Story'], 'CA-5568')
+        with self.assertRaisesRegex(ValueError, 'pass ticket'):
+            si.read_rows(body, 'cases.csv')
+
+    def test_generate_test_cases_csv_still_reads(self):
+        text = ','.join(si.COLUMNS) + '\n' + ','.join(['TC-1-01', 'A', 'PROJ-1', 'P1', 'LIVE', '', '', '1. Tap A.', 'A shows.', '', '']) + '\n'
+        self.assertEqual(si.read_rows(text)[0]['ID'], 'TC-1-01')
+
+    def response(self, body, kind='text/csv', name='TC CA5567 - Sheet1.csv'):
+        answer = unittest.mock.MagicMock()
+        answer.read.return_value = body.encode()
+        answer.headers = {'Content-Type': kind, 'Content-Disposition': f'attachment; filename="{name}"'}
+        answer.__enter__.return_value = answer
+        return answer
+
+    def test_sheet_link_reads_the_linked_tab(self):
+        url = 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/edit#gid=42'
+        with unittest.mock.patch('urllib.request.urlopen', return_value=self.response(self.CSV)) as opened:
+            text, title = si.fetch_sheet(url)
+        self.assertTrue(opened.call_args[0][0].full_url.endswith('/export?format=csv&gid=42'))
+        self.assertEqual((title, si.read_rows(text, title)[0]['ID']), ('TC CA5567 - Sheet1.csv', 'TC-5567-STY-03'))
+
+    def test_private_or_foreign_links_are_refused_with_what_to_do(self):
+        url = 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/edit'
+        with unittest.mock.patch('urllib.request.urlopen', return_value=self.response('<html>Sign in</html>', 'text/html')):
+            with self.assertRaisesRegex(ValueError, 'Anyone with the link'):
+                si.fetch_sheet(url)
+        with self.assertRaisesRegex(ValueError, 'docs.google.com'):
+            si.fetch_sheet('https://example.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345')
