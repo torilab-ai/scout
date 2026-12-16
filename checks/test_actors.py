@@ -82,7 +82,7 @@ class ChooseAccountTest(unittest.TestCase):
 
     def test_case_conditions_are_added(self):
         extra = actors.case_conditions(case('Signed in, 50 credits and a Chibi avatar'), STYLES)
-        self.assertEqual(extra, {'min_tickets': 50, 'max_tickets': None, 'styles': ['chibi'], 'spends': 0, 'phone_check': ''})
+        self.assertEqual(extra, {'min_tickets': 50, 'max_tickets': None, 'styles': ['chibi'], 'spends': 0, 'facts': {}, 'gaps': {}, 'phone_check': ''})
         result = actors.choose_account(self.creator, ['main'], {'main': facts()}, extra)
         self.assertIn('needs 50 tickets, has 10', result['why'])
         self.assertIn('no chibi avatar', result['why'])
@@ -92,11 +92,35 @@ class ChooseAccountTest(unittest.TestCase):
         newcomer = actors.find(actors.load(), 'newcomer')
         self.assertEqual(actors.choose_account(newcomer, ['main'], {})['status'], 'check_on_phone')
 
+    # Synthetic conditions: a workspace declares its own in actors.json, so Scout holds no app's words.
+    PACK = [actors.Condition(patterns=[r'with the gold pack'], fact='gold_pack', value=True, gap='has no gold pack'),
+            actors.Condition(patterns=[r'shows the gold pack offer'], fact='gold_pack', value=False, gap='already has the gold pack',
+                             phone_check='Confirm the offer shows on the phone.'),
+            actors.Condition(patterns=[r'owns a framed photo'], phone_check='Confirm on the phone that the account owns a framed photo.')]
+
+    def test_declared_conditions_are_read_from_the_lookup_facts(self):
+        without = actors.case_conditions(case('An own avatar that shows the gold pack offer.'), STYLES, self.PACK)
+        self.assertEqual(without['facts'], {'gold_pack': False})
+        bought = actors.choose_account(self.creator, ['main'], {'main': facts(gold_pack=True)}, without)
+        self.assertEqual((bought['status'], bought['why']), ('needs_fix', 'main already has the gold pack.'))
+        self.assertEqual(actors.choose_account(self.creator, ['main'], {'main': facts(gold_pack=False)}, without)['status'], 'check_on_phone')
+        unlocked = actors.case_conditions(case('Own avatar with the gold pack.'), STYLES, self.PACK)
+        self.assertEqual(actors.choose_account(self.creator, ['main'], {'main': facts(gold_pack=False)}, unlocked)['why'], 'main has no gold pack.')
+        self.assertEqual(actors.choose_account(self.creator, ['main'], {'main': facts(gold_pack=True)}, unlocked)['status'], 'ready')
+        unread = actors.choose_account(self.creator, ['main'], {'main': facts()}, unlocked)
+        self.assertIn('does not read gold_pack', unread['why'])
+        self.assertEqual(actors.case_conditions(case('Signed in, 50 credits'), STYLES, self.PACK)['facts'], {})
+
     def test_what_the_lookup_cannot_see_is_never_called_ready(self):
-        extra = actors.case_conditions(case('Signed in and owns a purchased avatar image'), STYLES)
+        extra = actors.case_conditions(case('Signed in and owns a framed photo'), STYLES, self.PACK)
         result = actors.choose_account(self.creator, ['main'], {'main': facts()}, extra)
         self.assertEqual(result['status'], 'check_on_phone')
-        self.assertIn('purchased avatar image', result['why'])
+        self.assertIn('framed photo', result['why'])
+
+    def test_twomi_declares_its_conditions_in_its_workspace(self):
+        declared = actors.conditions(actors.ROOT / 'data-profiles' / 'workspaces' / 'twomi-uat' / 'actors.json')
+        extra = actors.case_conditions(case('An own avatar whose chat shows the Emotion pack (heart) button (CA-6030).'), STYLES, declared)
+        self.assertEqual(extra['facts'], {'emotion_pack': False})
 
     def test_cases_that_fit_alone_but_not_together_are_reported(self):
         cases = [case('Signed in. Spends about 4 ticket(s).', f'TC-1-0{n}') for n in range(3)]
@@ -170,7 +194,7 @@ class LookupTest(unittest.TestCase):
 
     def test_read_only_session_and_no_secret_on_the_command_line(self):
         found, run = self.run_lookup(['QA_One'], 'username,empty_account,tickets,avatars,empty_accounts,styles,avatars_without_style,videos,active_plan,login,last_used\nqa_one,f,5,2,1,"anime,chibi",1,0,t,7,2026-12-01\n')
-        self.assertEqual(found, {'qa_one': {'tickets': 5, 'avatars': 2, 'styles': ['anime', 'chibi'], 'avatars_without_style': 1, 'empty_account': False, 'empty_accounts': 1, 'videos': 0, 'active_plan': True}})
+        self.assertEqual(found, {'qa_one': {'tickets': 5, 'avatars': 2, 'styles': ['anime', 'chibi'], 'avatars_without_style': 1, 'empty_account': False, 'empty_accounts': 1, 'videos': 0, 'active_plan': True, 'emotion_pack': False}})
         command, options = run.call_args.args[0], run.call_args.kwargs
         self.assertFalse(any(secret in ' '.join(command) for secret in ('S3cret', 'reader', 'example.internal')))
         self.assertIn('default_transaction_read_only=on', options['env']['PGOPTIONS'])

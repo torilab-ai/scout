@@ -872,7 +872,7 @@ def import_generated_test_cases(workspace_id: str, platform: Literal['Android','
                            | ({'explored_kept': entries[identity]['explored_kept'], 'review': 'Explored on the device: its steps, checkpoints and path were kept. The spec changed in the listed fields; explore again if the behaviour changed.'} if 'explored_kept' in entries[identity] else {}))
     held = [{**entry, 'saved_case_id': existing[entry['tc_id']]['id']} if entry['tc_id'] in existing else entry for entry in plan['held']]
     report = {'dry_run': dry_run, 'execution_started': False, 'steps_verified': False,
-              'counts': {'to_save': len(results), 'unchanged': len(unchanged), 'held': len(held), 'rejected': len(plan['rejected'])},
+              'counts': {'to_save': len(results), 'unchanged': len(unchanged), 'held': len(held), 'try_on_phone': sum(bool(entry.get('try_on_phone')) for entry in held), 'rejected': len(plan['rejected'])},
               'results': results, 'unchanged': unchanged, 'held': held, 'rejected': plan['rejected'], 'setup_required': setup_required,
               'note': 'Steps come from the spec. Explore the path before trusting a failure as an app bug.'}
     if dry_run and check_contract:
@@ -1528,12 +1528,14 @@ def _account_facts(usernames: list[str]) -> tuple[dict[str, dict[str, Any]] | No
 @mcp.tool()
 def list_actors(workspace_id: str = '') -> dict[str, Any]:
     """List the actors (kinds of account test cases need), the usernames this tester approved for each, and whether a
-    login is saved locally. Never returns emails or passwords. The list is open: add more with save_actor.
+    login is saved locally, and the workspace's account conditions (case wording mapped to a fact the account lookup
+    reads). Never returns emails or passwords. The list is open: add more with save_actor.
     """
     load_local_env()
     chosen = actors.accounts()
     return {'actors': [{**actor.model_dump(), 'accounts': chosen.get(actor.key, []),
                         'login_saved': None if actor.needs.signed_out else actors.login_saved(actor.key)} for actor in actors.load()],
+            'conditions': [item.model_dump() for item in actors.conditions()],
             'database_configured': uat_accounts.configured()}
 
 
@@ -1570,11 +1572,12 @@ def check_actor_accounts(actor: str, usernames: list[str] | None = None, workspa
 
 
 @mcp.tool()
-def find_accounts(actor: str, styles: list[str] | None = None, min_tickets: int = 0, max_tickets: int | None = None, limit: int = 10) -> dict[str, Any]:
+def find_accounts(actor: str, styles: list[str] | None = None, min_tickets: int = 0, max_tickets: int | None = None, limit: int = 10, facts: dict[str, bool] | None = None) -> dict[str, Any]:
     """Find logins that could play an actor, when the user asks for a search. Reads the UAT database with one fixed read-only
     query, limited to logins flagged there as test accounts that sign in with a password. Returns usernames, counts and the
     login email, so the tester can tell accounts apart in the admin tool. Saves nothing: show the result, let the user pick, then use set_actor_accounts. last_used helps to spot accounts a
-    colleague may be using. The user puts the login in .env; never ask for a password in chat.
+    colleague may be using. The user puts the login in .env; never ask for a password in chat. facts asks for yes/no
+    facts the lookup returns, by the names the workspace's conditions use (list_actors shows them).
     """
     if type(limit) is not int or not 1 <= limit <= 50:raise ValueError('limit must be 1-50.')
     load_local_env()
@@ -1582,7 +1585,7 @@ def find_accounts(actor: str, styles: list[str] | None = None, min_tickets: int 
     if chosen.needs.signed_out:raise ValueError(f'{chosen.name} is signed out, so it needs no account.')
     try:facts = uat_accounts.search()
     except uat_accounts.LookupUnavailable as exc:return {'actor': actor, 'database': str(exc), 'logins': []}
-    logins = actors.matches(chosen, facts, {'styles': styles or [], 'min_tickets': min_tickets, 'max_tickets': max_tickets}, limit)
+    logins = actors.matches(chosen, facts, {'styles': styles or [], 'min_tickets': min_tickets, 'max_tickets': max_tickets, 'facts': facts or {}}, limit)
     emails = _account_emails([name for login in logins for name in login.get('usernames', [])])
     for login in logins:
         login['email'] = next((emails[name] for name in login.get('usernames', []) if name in emails), '')

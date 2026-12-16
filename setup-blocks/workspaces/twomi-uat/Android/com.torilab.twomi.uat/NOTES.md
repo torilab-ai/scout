@@ -44,6 +44,38 @@ from the app.
 - No test photo is on the shared phone: upload cases cannot run until one is prepared.
 - A maintenance screen appeared once (2026-12-16); wait and relaunch.
 
+## Chat screen: Show messages toggle (CA-6119, 1.22.0, 2026-12-16)
+- The pill is the control `Show messages`: checked = On, unchecked = Off. Its visible "Off"/"On" word and the red
+  dot for a new avatar message are not in the UI tree; check the dot on a screenshot (described checkpoint).
+- `Avatar voice` is the sound button (checked = sound on). Mute persists between chat opens, so set it at the start
+  of a case and leave it on at the end. Muted → messages On; opening muted → On; each open with sound on → Off.
+- Off: screen text is only "Ask anything…". On: bubbles carry timestamps ("22:27"); `text_matches \d{1,2}:\d{2}` /
+  `text_absent ":"` (context "Ask anything") tell the two apart.
+- A full-screen `Hide captions` button lies under the messages. Tapping it hides everything but `Show captions`;
+  Scout refuses a long-press on message text there (TARGET_COVERED), and rightly: the layer is on top and takes the
+  press. In 1.22.0 a long-press on a bubble (Scout on the layer by ref, or adb on the bubble) just hides the captions;
+  no Reply/Copy/Report menu, and no message node is long-clickable (TC-6119-16 failed, 2026-12-16).
+- The first open after a reinstall asked for camera permission ("Allow Twomi DEV to take pictures…"); `open_chat`
+  stops on it. Allow it once ("While using the app") and the block passes afterwards.
+- hilarious_dog has no Emotion pack (heart) button: its own avatar bought the pack (UAT DB `emotion_pack_flows`
+  status 2, 2026-12-10). Cases that need the heart need an own avatar without the pack and with one outfit; other
+  usernames under the same login (account163625, account890473 ...) have none, and `check_before_run` now flags this.
+  account163625's own avatar is "Mio" (second "Mio" in the switcher after scrolling; Inbox has three "Mio" rows, so a
+  saved TAP on "Mio" is ambiguous). Its chat shows "Emotions, NEW"; the badge goes after the first tap. The pack
+  screen reads "Unlocks for Mio only" and closes with `Close`. TC-6119-14/15 passed there on 2026-12-16.
+- Sending: type with keep_keyboard=true, tap `Send` (shown only while the keyboard is open), then Back to close it.
+  The reply arrives in about 10 s.
+- After a cold start or a language change the chat opens muted (the Home feed's "Sound off"), so it starts On. Unmute
+  at the start of a case.
+- In Japanese the pill reads 「メッセージ表示: オフ/オン」 but its accessibility label stays the English "Show messages"
+  (every other control is translated). Language: Account > More options > User Settings > Language (`open_settings_language`).
+- Offline (Wi-Fi and data off), a sent message shows with no failed mark, the typing dots stay, the toast says
+  "Oops! You are offline…", and Show messages does not turn On (TC-6119-20 failed on this; confirm with PO whether
+  offline counts as a failed send).
+- The debug build logs analytics to logcat: `AnalyticManager: logEvent: <id> (<name>) params={...}`
+  (chat_messages_screen_in / button_tapped / auto_on / screen_out). Reply payloads carry `"emotion": "happy|sad|neutral"`
+  in SocketManager lines. Read them as supplemental ADB evidence.
+
 ## Screen map (1.22.0, 2026-12-16)
 Mapped on hilarious_dog (S22). Tab blocks start from any screen with the bottom tabs; the tab you are on is missing
 from the tree, so their tab tap is optional. A driver session replays at most 10 setup blocks: split long smoke runs.

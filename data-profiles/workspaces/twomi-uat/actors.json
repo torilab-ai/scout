@@ -46,5 +46,10 @@
       "priority": 50,
       "needs": {"signed_out": true}
     }
+  ],
+  "conditions": [
+    {"patterns": ["emotion pack (?:is |already )?(?:unlocked|bought|purchased|owned)", "(?:has|with|owns) the emotion pack(?! \\(heart\\))"], "fact": "emotion_pack", "value": true, "gap": "its own avatar has no Emotion pack"},
+    {"patterns": ["shows the emotion pack \\(heart\\)", "emotion pack \\(heart\\) button", "without the emotion pack", "no emotion pack", "emotion pack (?:is )?not (?:yet )?(?:unlocked|bought)"], "fact": "emotion_pack", "value": false, "gap": "its own avatar already has the Emotion pack", "phone_check": "Confirm on the phone that the own avatar's chat shows the Emotion pack heart (it hides for an avatar with more than one outfit)."},
+    {"patterns": ["(?<!\\w)purchased avatar image(?!\\w)"], "phone_check": "Confirm on the phone that the account owns a purchased avatar image."}
   ]
 }

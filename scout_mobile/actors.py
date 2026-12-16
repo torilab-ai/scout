@@ -29,8 +29,6 @@ def _scoped(path: Path) -> Path:
 KEY = re.compile(r'[a-z][a-z0-9_]{0,39}')
 USERNAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._]{0,59}')
 MAX_ACCOUNTS = 10
-# Things cases ask for that the database lookup does not read, so a person or the phone must confirm them.
-NOT_LOOKED_UP = {'purchased avatar image': 'Confirm on the phone that the account owns a purchased avatar image.'}
 
 
 class Needs(BaseModel):
@@ -45,7 +43,33 @@ class Needs(BaseModel):
     min_empty_accounts: int = Field(default=0, ge=0, le=1000)  # Usernames without an avatar under the same login.
     styles: list[str] = Field(default_factory=list, max_length=20)
     active_plan: bool = False
+    # Yes/no facts the account lookup returns, by name, that must have this value (from the workspace's conditions).
+    facts: dict[str, bool] = Field(default_factory=dict, max_length=20)
     phone_check: str = Field(default='', max_length=200)
+
+
+class Condition(BaseModel):
+    """An account state a case's preconditions name, declared in the workspace's actors.json under `conditions`, so the
+    app's own words stay out of Scout. `fact` names a yes/no fact the account lookup returns (left empty when the lookup
+    cannot see it); `phone_check` is what a person must still confirm on the phone."""
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    patterns: list[str] = Field(min_length=1, max_length=10)
+    fact: str = Field(default='', max_length=40)
+    value: bool = True
+    gap: str = Field(default='', max_length=120)  # Why an account fails it, e.g. "its own avatar has no Emotion pack".
+    phone_check: str = Field(default='', max_length=200)
+
+    @field_validator('patterns')
+    @classmethod
+    def _patterns(cls, value: list[str]) -> list[str]:
+        for item in value:
+            if not 1 <= len(item) <= 300:
+                raise ValueError('Each pattern must be 1–300 characters.')
+            re.compile(item)
+        return value
+
+    def found_in(self, text: str) -> bool:
+        return any(re.search(pattern, text) for pattern in self.patterns)
 
 
 class Actor(BaseModel):
@@ -93,6 +117,17 @@ def load(path: Path | None = None) -> list[Actor]:
     if len({actor.key for actor in actors}) != len(actors):
         raise ValueError(f'{path.name} has two actors with the same key.')
     return actors
+
+
+def conditions(path: Path | None = None) -> list[Condition]:
+    """The workspace's account conditions (`conditions` in actors.json). Patterns run on the lower-cased preconditions."""
+    path = path or _scoped(ACTORS_FILE)
+    if not path.is_file():
+        return []
+    try:
+        return [Condition.model_validate(item) for item in json.loads(path.read_text(encoding='utf-8')).get('conditions', [])]
+    except ValidationError as exc:
+        raise ValueError(f'Invalid condition in {path.name}. {_problem(exc)}') from None
 
 
 def default_key(path: Path | None = None) -> str:
@@ -357,7 +392,7 @@ def readiness(cases: list[dict[str, Any]], rows: list[dict[str, Any]]) -> list[d
     return groups
 
 
-def case_conditions(case: dict[str, Any], styles: list[str]) -> dict[str, Any]:
+def case_conditions(case: dict[str, Any], styles: list[str], declared: list[Condition] | None = None) -> dict[str, Any]:
     """What this case needs beyond its actor: tickets it names or spends, and styles of avatars it must already have."""
     text = stated_needs(case)
     # "Fewer than 2 tickets" is an upper limit; reading it as an amount to own would pick exactly the wrong account.
@@ -370,11 +405,14 @@ def case_conditions(case: dict[str, Any], styles: list[str]) -> dict[str, Any]:
     # "The user has 0 tickets. Tap Bring to life" tests the not-enough flow: a case cannot spend more than it says the user holds.
     held = [*([max(amounts)] if amounts else []), *limits]
     spends = min([spend_estimate(case), *held])
+    named = [item for item in (conditions() if declared is None else declared) if item.found_in(text)]
     return {'min_tickets': max(amounts, default=0), 'max_tickets': min(limits, default=None), 'styles': found, 'spends': spends,
-            'phone_check': ' '.join(message for phrase, message in NOT_LOOKED_UP.items() if _has(phrase, text))}
+            'facts': {item.fact: item.value for item in named if item.fact},
+            'gaps': {f'{item.fact}={item.value}': item.gap for item in named if item.fact and item.gap},
+            'phone_check': ' '.join(dict.fromkeys(item.phone_check for item in named if item.phone_check))}
 
 
-def missing(needs: Needs, facts: dict[str, Any]) -> list[str]:
+def missing(needs: Needs, facts: dict[str, Any], gaps_for: dict[str, str] | None = None) -> list[str]:
     """Everything the account lacks, in words a tester can act on. Empty means it fits."""
     gaps = [f'needs {minimum} {label}, has {facts[field]}' for field, minimum, label in (
         ('tickets', needs.min_tickets, 'tickets'), ('avatars', needs.min_avatars, 'avatar(s)'), ('videos', needs.min_videos, 'posted video(s)'),
@@ -386,6 +424,11 @@ def missing(needs: Needs, facts: dict[str, Any]) -> list[str]:
         gaps.append(f'has no {", ".join(absent)} avatar')
     if needs.active_plan and not facts['active_plan']:
         gaps.append('has no active plan')
+    for name, wanted in needs.facts.items():
+        if name not in facts:
+            gaps.append(f'the account lookup does not read {name}')
+        elif bool(facts[name]) != wanted:
+            gaps.append((gaps_for or {}).get(f'{name}={wanted}') or f'{name} is not {str(wanted).lower()}')
     return gaps
 
 
@@ -414,7 +457,8 @@ def choose_account(actor: Actor, usernames: list[str], facts: dict[str, dict[str
         return {'status': 'check_on_phone', 'account': usernames[0], 'why': 'The database was not checked.'}
     extra = extra or {}
     needs = actor.needs.model_copy(update={'min_tickets': max(actor.needs.min_tickets, extra.get('min_tickets', 0)),
-                                           'styles': list(dict.fromkeys([*actor.needs.styles, *extra.get('styles', [])]))})
+                                           'styles': list(dict.fromkeys([*actor.needs.styles, *extra.get('styles', [])])),
+                                           'facts': {**actor.needs.facts, **extra.get('facts', {})}})
     phone_check = ' '.join(item for item in (needs.phone_check, extra.get('phone_check', '')) if item)
     problems = []
     for username in usernames:
@@ -424,7 +468,7 @@ def choose_account(actor: Actor, usernames: list[str], facts: dict[str, dict[str
                 return {'status': 'check_on_phone', 'account': username, 'why': f'Not found by username in the database. {phone_check}'}
             problems.append(f'{username} was not found')
             continue
-        gaps = missing(needs, facts[username])
+        gaps = missing(needs, facts[username], extra.get('gaps'))
         if extra.get('max_tickets') is not None and facts[username]['tickets'] > extra['max_tickets']:
             gaps.append(f"needs at most {extra['max_tickets']} tickets, has {facts[username]['tickets']}")
         if gaps:
@@ -451,7 +495,7 @@ def check_cases(cases: list[dict[str, Any]], actors: list[Actor], chosen: dict[s
         else:
             extra = case_conditions(case, styles)
             row.update(choose_account(by_key[picked['actor']], chosen.get(picked['actor'], []), facts, extra))
-            row['conditions'] = {key: value for key, value in extra.items() if value or (key == 'max_tickets' and value is not None)}
+            row['conditions'] = {key: value for key, value in extra.items() if key != 'gaps' and (value or (key == 'max_tickets' and value is not None))}
         rows.append(row)
     spending: dict[str, int] = {}
     fixtures = {case['id'] for case in cases if case.get('sandbox')}  # Sandbox cases run on fixtures and spend nothing real.
