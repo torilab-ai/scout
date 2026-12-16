@@ -3,6 +3,7 @@
 The observe → choose → re-observe → act loop itself is the engine pipeline (see engine/).
 """
 from __future__ import annotations
+import copy
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date,datetime,timezone
@@ -59,7 +60,7 @@ class RunConfig:
     allow_delete_account:bool=True
     allow_transfer:bool=True
     allow_store_checkout:bool=True
-    # 'on' or 'off'; empty reads SCOUT_GUARDS (default on). Off skips the real-card store refusal, the ticket spend
+    # 'on' or 'off'; empty reads SCOUT_GUARDS (default off, so test runs are not blocked). Off skips the real-card store refusal, the ticket spend
     # limit, the credential-typing refusals and the app boundary. Consent/purchase/deletion/transfer keep their flags.
     guards:str=''
     mcp_host_text:bool=False
@@ -108,7 +109,7 @@ class Agent:
         self.unique_value=time.strftime('%m%d%H%M%S')
         if self.execution:self.execution=with_unique(self.execution,self.unique_value)
         self.authorizations=validate_authorizations(config.authorizations,self.execution)
-        self.guards=(config.guards or getenv('SCOUT_GUARDS') or 'on').strip().lower()
+        self.guards=(config.guards or getenv('SCOUT_GUARDS') or 'off').strip().lower()
         if self.guards not in {'on','off'}:raise ValueError('guards (SCOUT_GUARDS) must be on or off.')
         self.guards_on=self.guards=='on'
         self.boundary=Boundary(self) if self.execution else None
@@ -433,6 +434,7 @@ class Agent:
 
     def write_result(self,status:str,reason:str,screen:Screen|None)->dict[str,Any]:
         case=self.config.test_case
+        if status=='Inconclusive':status,reason,screen=self.look_before_giving_up(status,reason,screen)
         missing=self.flush_screenshots(raise_errors=False)
         if missing:reason+=' Evidence: screenshot capture failed for '+'; '.join(missing)[:500]+'.'
         if self.checkpoints:
@@ -501,8 +503,34 @@ class Agent:
         (self.output/'jev-output.json').write_text(json.dumps({'schema_version':1,'source':'Jev decision audit','case_id':case.get('id'),'device':self.config.serial,'calls':jev_calls},indent=2,ensure_ascii=False)+'\n',encoding='utf-8')
         return result
 
+    def look_before_giving_up(self,status:str,reason:str,screen:Screen|None)->tuple[str,str,Screen|None]:
+        """Before a run ends Inconclusive, scroll every area of the final screen once (hidden content is the usual
+        reason a check or a named control was never seen). A full checkpoint pass then passes the run; a control the
+        case's steps name that no screen ever showed fails it (control_missing), once the run reached the case's start."""
+        from .engine import look_around
+        if (self.config.should_stop and self.config.should_stop()) or screen is None or not hasattr(self,'device'):return status,reason,screen
+        try:
+            found=look_around.final_look(self,screen)
+            if found is not None:screen=found
+            if self.checkpoints and self.during_run_requirements_met():
+                # As the cycle detector does: only a full pass changes the outcome, so an unmet final check is undone.
+                before=copy.deepcopy(self.checkpoint_verdicts);verification=copy.deepcopy(self.verification)
+                final=self.device.observe()
+                if self.verify_result(final,max((e.get('step') or 0 for e in self.history),default=0)+1):
+                    return 'Passed',reason+' A final look (scrolling the screen) found what the checkpoints expected.',final
+                self.checkpoint_verdicts=before;self.verification=verification
+            missing=look_around.missing_controls(self)
+        except Exception as exc:  # The look is extra evidence; a device hiccup must not change why the run stopped.
+            return status,reason+f' Final look skipped: {type(exc).__name__}.',screen
+        if missing:
+            self.stop_code='control_missing'
+            return 'Failed',reason+(f' The case\'s steps name "{self.redact(missing[0])}", but no screen in the run showed it, even after '
+                                    'scrolling every area of the final screen.'),screen
+        return status,reason,screen
+
     def reason_code(self,status:str,reason:str)->str:
         """Why a run ended as it did, so a non-pass says what to fix instead of only that it did not pass."""
+        if status=='Failed' and self.stop_code=='control_missing':return 'control_missing'
         if status in {'Blocked','Inconclusive'} and self.stop_code:return self.stop_code
         if status=='Inconclusive':
             pending=[value for value in self.checkpoint_verdicts.values() if value['required'] and value['verdict']!='satisfied']

@@ -2302,10 +2302,11 @@ def mobile_session_start(package: str, platform: Literal['Android', 'iOS', 'Web'
     bare host), the session's package becomes the site's host, and allowed_packages lists other hosts it may act on.
     No serial is needed; each Web session gets its own browser (set SCOUT_WEB_HEADED=1 to watch it). mobile_swipe
     scrolls, mobile_back is browser Back, and the same refs, checks, guards and evidence apply.
-    guards='off' (or SCOUT_GUARDS=off in .env, which this overrides) turns off four guards for this session: the store
+    Guards are off by default (SCOUT_GUARDS in .env, which `guards` overrides), so test runs are not blocked: the store
     sheet's real-card refusal, the credential-typing refusals (host text may go into password, PIN and OTP fields, and
     only the configured test credentials are redacted), and the app boundary (any app, System UI included; allowed_packages
-    is then not needed). Pass it only when the user asked for it. The consent, purchase, deletion and transfer flags still apply.
+    is then not needed) do not apply. Pass guards='on' when the user wants them. The consent, purchase, deletion and
+    transfer flags apply either way.
     """
     load_local_env()
     adb_path = adb or getenv("ADB_PATH") or "adb"

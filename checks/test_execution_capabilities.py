@@ -17,6 +17,19 @@ from scout_mobile.capabilities import negotiate
 from scout_mobile.lifecycle import Lifecycle
 from scout_mobile.media_verification import verify_metadata
 
+
+# These tests check what the guards refuse; guards are off by default, so turn them on here.
+_GUARDS_ON = __import__('unittest.mock', fromlist=['patch']).patch.dict(__import__('os').environ, {'SCOUT_GUARDS': 'on'})
+
+
+def setUpModule():
+    _GUARDS_ON.start()
+
+
+def tearDownModule():
+    _GUARDS_ON.stop()
+
+
 PKG='com.example.synthetic';STORE='com.android.vending'
 
 def screen(text='Synthetic shop',button='Subscribe',clickable=True):

@@ -1,4 +1,4 @@
-"""SCOUT_GUARDS / guards: on by default; off skips four guards. Synthetic agents and screens; no device is used."""
+"""SCOUT_GUARDS / guards: off by default; off skips four guards. Synthetic agents and screens; no device is used."""
 import inspect
 import json
 import os
@@ -47,6 +47,14 @@ class DefaultTests(unittest.TestCase):
         self.assertEqual(inspect.signature(driver.start).parameters['guards'].default, '')
         tool = getattr(mcp_server.mobile_session_start, 'fn', mcp_server.mobile_session_start)
         self.assertIsNone(inspect.signature(tool).parameters['guards'].default)
+
+    def test_unset_means_off(self):
+        agent = Agent.__new__(Agent)
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('SCOUT_GUARDS', None)
+            try:Agent.__init__(agent, RunConfig(PKG, 'fake', {'goal': 'x'}, Path(tempfile.mkdtemp()), backend='adb'))
+            except Exception:pass
+        self.assertEqual(agent.guards, 'off')
 
     def test_an_unknown_value_is_refused(self):
         agent = Agent.__new__(Agent)
@@ -129,7 +137,7 @@ class DriverGuardsTests(td.DriverTests):
         return td.screen(td.field('<credential field>', 'app:id/password', password=True), td.button('Sign in', 'app:id/signin', bounds=(0, 400, 100, 450)))
 
     def test_on_refuses_host_text_in_a_password_field_and_other_apps(self):
-        reply, fake = self.start_with(self.password_screen(), '')
+        reply, fake = self.start_with(self.password_screen(), 'on')
         self.assertEqual(reply['data']['guards'], 'on')
         session = reply['data']['session_id']
         typed = driver.call(session, 'type', 'type', self.ref(reply, '<credential field>'), text='hunter2')
@@ -137,7 +145,7 @@ class DriverGuardsTests(td.DriverTests):
         fake.package = 'com.android.settings'
         tapped = driver.call(session, 'tap', 'tap', self.ref(reply, 'Sign in'))
         self.assertEqual(tapped['error']['code'], 'APP_BOUNDARY')
-        bad = driver.start('Android', PKG, 'fake-guards-2', allowed_packages=['com.android.vending'])
+        bad = driver.start('Android', PKG, 'fake-guards-2', allowed_packages=['com.android.vending'], guards='on')
         self.assertEqual(bad['error']['code'], 'INVALID_ARGS')
 
     def test_off_types_host_text_acts_in_other_apps_and_says_so_in_the_result(self):

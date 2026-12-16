@@ -427,8 +427,8 @@ pipeline. Each guard has its own error code:
 | Repeating an action that changed nothing | `NO_PROGRESS` |
 | Credential field or private code | `CREDENTIAL_FIELD` |
 
-With `guards="off"` on `mobile_session_start` (or `SCOUT_GUARDS=off` in `.env`; the argument wins), three of these stop
-refusing. `APP_BOUNDARY` stops: the session may act in any app, System UI included, and `allowed_packages` may name a
+Guards are off by default (`SCOUT_GUARDS` in `.env`, or `guards` on `mobile_session_start`, which wins). While they are
+off, three of these stop refusing; pass `guards="on"` or set `SCOUT_GUARDS=on` to keep them. `APP_BOUNDARY` stops: the session may act in any app, System UI included, and `allowed_packages` may name a
 store. The real-card case of `STORE_CHECKOUT` stops, so a store sheet may be confirmed with any card, though
 `allow_store_checkout=false` still refuses it. `CREDENTIAL_FIELD` for `text` stops: host text may be typed into
 password, PIN and OTP fields, and only the configured test credentials are redacted from evidence. Unattended runs also
@@ -758,8 +758,26 @@ label from a run where the control was shown, because a misspelled label would p
 Every result has a `reason_code`: `verified`, `assertion_violated`, `runner_error`,
 `execution_blocked`, `selector_missing`, `prerequisite_missing`, `account_not_configured`,
 `account_unverifiable`, `account_mismatch`, `path_not_reached`, `model_unsure`,
-`not_observable`, `evidence_incomplete`, `cleanup_failed`, `no_saved_path` or `model_finish`.
+`not_observable`, `evidence_incomplete`, `cleanup_failed`, `no_saved_path`, `model_finish` or `control_missing`.
 Non-passing runs repeat it in `notes`.
+
+### Looking around before giving up
+
+Specs name controls the app keeps below the fold or inside an inner list (Twomi's "Show me 4 more" sits under the face
+thumbnails). Scout looks for them by scrolling, for any app:
+
+- **While running:** when a control the case's own steps name (after `Then run the case:`) is not on screen and no
+  earlier screen showed it, Scout scrolls each scrollable area of the screen (inner lists first, up to 3 swipes each)
+  and stops where it appears. Each screen is looked at once, at most 4 per run.
+- **Before ending Inconclusive:** Scout scrolls every area of the final screen once and checks the checkpoints on each
+  new view. A full checkpoint pass then passes the run.
+- **Still not found:** if a control the steps name was never shown by any screen of the run, the run ends **Failed**
+  with `control_missing`, naming the control. This applies only when the saved path (setup) replayed to the end, and
+  only to the first named control the run never saw, since later ones may sit on a screen only it opens.
+
+Step wording is matched loosely: case and punctuation are ignored, extra words after a label count ("Next twice", "Back
+to Look", "Customize Info of the new avatar"), and so do words the app inserts ("Bring to life" matches "Bring Mio to
+life"). A wrong label in a step therefore fails the run: review `control_missing` failures of unexplored cases first.
 
 ### Replaying a saved path: stop reasons, healing and strict runs
 

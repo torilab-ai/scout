@@ -14,7 +14,9 @@ CREATING = Screen('<hierarchy/>', [], "Is this the Mio you imagined? · Edit · 
 
 def context(screens, foreground=PKG):
     device = SimpleNamespace(observe=lambda: screens.pop(0), foreground=lambda: foreground)
-    agent = SimpleNamespace(config=SimpleNamespace(package=PKG), device=device, boundary=None, history=[], elapsed_ms=lambda: 0)
+    agent = SimpleNamespace(config=SimpleNamespace(package=PKG), device=device, boundary=None, history=[], elapsed_ms=lambda: 0,
+                            public_screen=lambda screen: {'text': screen.text}, screenshot=lambda screen, step: f'{step:03d}.png', assessed=[])
+    agent.assess_checkpoints = lambda screen, step: agent.assessed.append((screen, step))
     return SimpleNamespace(agent=agent, config=SimpleNamespace(should_stop=None), screen=EMPTY, foreground=foreground, step=7)
 
 
@@ -42,6 +44,16 @@ class LoadingWaitTests(unittest.TestCase):
         self.assertIsNone(self.run_node(ctx))
         self.assertIs(ctx.screen, LOADED)
         self.assertEqual(ctx.agent.history[-1]['label'], 'Loading screen')
+
+    def test_settled_screen_is_recorded_and_checked(self):
+        # Twomi's face previews appear when "Creating Mio's face…" goes; the next action would replace that screen.
+        ctx = context([CREATING, LOADED])
+        ctx.screen = CREATING
+        self.run_node(ctx)
+        entry = ctx.agent.history[-1]
+        self.assertEqual(entry['screen'], {'text': LOADED.text})
+        self.assertEqual(entry['screenshot'], '007.png')
+        self.assertEqual(ctx.agent.assessed, [(LOADED, 7)])
 
     def test_progress_wording(self):
         def screen(text): return Screen('<hierarchy/>', [], text, 'x', 1080, 2340)

@@ -26,6 +26,19 @@ from scout_mobile.media_verification import verify_metadata
 from scout_mobile.evidence import inventory,allowed
 from test_execution_capabilities import PKG,screen,temporal,purchase_spec
 
+
+# These tests check what the guards refuse; guards are off by default, so turn them on here.
+_GUARDS_ON = __import__('unittest.mock', fromlist=['patch']).patch.dict(__import__('os').environ, {'SCOUT_GUARDS': 'on'})
+
+
+def setUpModule():
+    _GUARDS_ON.start()
+
+
+def tearDownModule():
+    _GUARDS_ON.stop()
+
+
 class HostIntegration(unittest.TestCase):
     def test_existing_capture_session_uses_capture_options_without_replay_validation(self):
         from scout_mobile.sandbox import Session
