@@ -31,7 +31,7 @@ from .execution_contract import (ACTION_ID, BLOCK_NAME, ID, PACKAGE, PARAM_NAME,
 
 PLACEHOLDER = re.compile(r'\{\{\s*([^{}\s]*)\s*\}\}')
 # Params may appear only in text an action matches or types; never in operations, packages or numbers.
-TEXT_FIELDS = ('text', 'wait_text', 'require_text', 'require_absent', 'reason')
+TEXT_FIELDS = ('text', 'wait_text', 'require_text', 'require_absent', 'reason', 'only_if_text')
 SELECTOR_FIELDS = ('selector', 'destination')
 # Purchase entries are declared per case, and blocks do not nest.
 BLOCK_OPERATIONS = {'TAP', 'LONG_PRESS', 'BACK', 'SWIPE', 'DRAG', 'TAP_BURST', 'OBSERVE', 'BACKGROUND', 'TYPE_TEXT',

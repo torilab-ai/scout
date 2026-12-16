@@ -990,6 +990,72 @@ class DriverBlockTests(DriverTests.__bases__[0]):
         self.assertEqual([(x['operation'], x.get('block')) for x in path['actions']], [('USE_BLOCK', 'open'), ('USE_BLOCK', 'step1')])
         self.assertIn('setup_blocks', path['required_capabilities'])
 
+    def trace_steps(self, ended):
+        trace = json.loads((self.root / 'runner-output' / ended['run_id'] / 'trace.json').read_text())
+        return trace if isinstance(trace, list) else trace.get('steps') or trace.get('history')
+
+    def test_resume_starts_after_the_furthest_block_already_on_screen(self):
+        self.blocks_dir()
+        self.save('open', [self.tap('account', 'Account', when={'param': 'style', 'not_equals': ['Other']})], ends='Create', params=[{'name': 'style', 'default': 'Anime'}])
+        self.save('step1', [self.tap('create', 'Create')], after='open')
+        reply, fake = self.start(self.xml_screen('Account'))
+        fake.queue = [self.xml_screen('Create'), self.xml_screen('Next', text='Step 1 of 3')]
+        first = driver.call(reply['data']['session_id'], 'block', 'block', 'step1')['data']
+        self.assertEqual((first['status'], first['replayed']), ('Passed', 2))
+        driver.end(reply['data']['session_id'])
+        # The next case finds the app where the first block ended: only step1 is replayed.
+        reply, fake = self.start(self.xml_screen('Create'))
+        fake.queue = [self.xml_screen('Next', text='Step 1 of 3')]
+        again = driver.call(reply['data']['session_id'], 'block', 'block', 'step1', None, None, '', True)['data']
+        self.assertEqual((again['status'], again['replayed'], again['resumed_after']), ('Passed', 1, 'open'))
+        self.assertIn('Changes made by hand', again['note'])
+        driver.end(reply['data']['session_id'])
+        # Other params than the last replay: nothing is skipped.
+        reply, fake = self.start(self.xml_screen('Create'))
+        fake.queue = [self.xml_screen('Next', text='Step 1 of 3')]
+        other = driver.call(reply['data']['session_id'], 'block', 'block', 'step1', {'open': {'style': 'Chibi'}}, None, '', True)
+        self.assertNotIn('resumed_after', other.get('data') or {})
+
+    def test_an_optional_step_with_only_if_text_is_skipped_at_once(self):
+        self.blocks_dir()
+        self.save('step1', [self.tap('skip', 'Close', optional=True, timeout_ms=10000, only_if_text='Step 2 of 3'), self.tap('create', 'Create')])
+        reply, fake = self.start(self.xml_screen('Create', text='Step 1 of 3'))
+        started = time.monotonic()
+        done = driver.call(reply['data']['session_id'], 'block', 'block', 'step1')['data']
+        self.assertLess(time.monotonic() - started, 1.5)
+        self.assertEqual(done['status'], 'Passed', done.get('stopped'))
+        steps = self.trace_steps(driver.end(reply['data']['session_id'])['data'])
+        self.assertEqual([s.get('skip_reason') for s in steps if s.get('skipped')], ['only_if_text absent'])
+        with self.assertRaisesRegex(Exception, 'only_if_text needs optional'):
+            self.save('bad', [self.tap('x', 'Close', only_if_text='Step 2 of 3')])
+
+    def test_a_replay_moves_on_once_the_next_control_is_on_the_changed_screen(self):
+        self.blocks_dir()
+        self.save('step1', [self.tap('account', 'Account'), self.tap('create', 'Create')])
+        reply, fake = self.start(self.xml_screen('Account'))
+        fake.settle_budget_seconds = 3
+        fake.queue = [self.xml_screen('Create', text='Step 1 of 3')]
+        started = time.monotonic()
+        done = driver.call(reply['data']['session_id'], 'block', 'block', 'step1')['data']
+        self.assertEqual(done['status'], 'Passed', done.get('stopped'))
+        steps = self.trace_steps(driver.end(reply['data']['session_id'])['data'])
+        first = next(s for s in steps if s.get('action_id') == 'step1.account')
+        self.assertEqual(first['timings_ms']['settled'], 'next_ready')
+        self.assertLess(first['timings_ms']['settle_ms'], 500)  # not the 3 s settle budget
+
+    def test_batch_read_returns_a_passing_screens_text_and_expect_text_stops_on_a_surprise(self):
+        reply, fake = self.start(screen(button('Edit'), text='Story one'))
+        session = reply['data']['session_id']
+        fake.queue = [screen(button('Try again'), text='Story two · Try again')]
+        done = driver.call(session, 'batch', 'batch', [{'op': 'read', 'label': 'before'}, {'op': 'tap', 'label': 'Edit'}, {'op': 'read'}])['data']
+        self.assertEqual([r.get('text') for r in done['results'] if r['op'] == 'read'], ['Story one', 'Story two · Try again'])
+        self.assertEqual(done['results'][0]['label'], 'before')
+        taps = len([c for c in fake.calls if c[0] == 'tap'])
+        stopped = driver.call(session, 'batch', 'batch', [{'op': 'tap', 'label': 'Try again', 'expect_text': 'Step 3 of 3', 'expect_ms': 0}, {'op': 'back'}])['data']
+        self.assertEqual((stopped['stopped'], stopped['completed']), ('expect_text', 1))
+        self.assertEqual(stopped['results'][0]['code'], 'NOT_EXPECTED_SCREEN')
+        self.assertEqual(len([c for c in fake.calls if c[0] in ('tap', 'back')]), taps)  # nothing was sent
+
     def test_an_optional_step_stops_waiting_once_the_screen_is_still(self):
         self.blocks_dir()
         self.save('step1', [self.tap('skip', 'Close', optional=True, timeout_ms=10000), self.tap('create', 'Create')])

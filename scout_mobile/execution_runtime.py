@@ -253,6 +253,18 @@ class Protocol:
         if type(budget) not in (int,float) or budget<=0:return screen,package,details
         started=time.monotonic();changed_at=None if dispatched and screen.fingerprint==before else started
         last=screen
+        # A setup-block replay knows the next action: once the screen has changed and that action's control is there,
+        # it goes on without waiting for two equal reads. Not when the next step taps the same control (Back, Back).
+        nxt,this=getattr(self,'next_action',None),getattr(self,'this_action',None)
+        def next_ready(current):
+            if not nxt or not nxt.get('selector') or nxt.get('optional') or (this or {}).get('selector')==nxt['selector']:return False
+            try:
+                if nxt['operation']=='LONG_PRESS':locate_press(current,nxt['selector'],self.a.platform)
+                else:locate(current,nxt['selector'],tap=nxt['operation'] in {'TAP','TAP_BURST'},gesture=nxt['operation'] in {'SWIPE','DRAG'})
+                return True
+            except Exception:return False
+        if changed_at is not None and next_ready(screen):
+            details['settled']='next_ready';return screen,package,details
         while True:
             now=time.monotonic()
             if changed_at is None and now-started>=budget:
@@ -264,6 +276,8 @@ class Protocol:
             if changed_at is None and current.fingerprint!=before:changed_at=time.monotonic()
             if current.fingerprint==last.fingerprint and changed_at is not None:
                 last=current;details['settled']=True;break
+            if changed_at is not None and next_ready(current):
+                last=current;details['settled']='next_ready';break
             last=current
         return last,package,details
     def capture(self,screen,index,record,timings):
@@ -320,6 +334,9 @@ class Protocol:
         def resolve(current):
             if op=='LONG_PRESS':return locate_press(current,action['selector'],a.platform)
             return locate(current,action['selector'],tap=op in {'TAP','TAP_BURST'},gesture=op in {'SWIPE','DRAG'})
+        if action['optional'] and action.get('only_if_text') and action['only_if_text'].casefold() not in screen.text.casefold():
+            a.history.append({'step':len(a.history),'operation':op,'action_id':action['id'],'skipped':True,'skip_reason':'only_if_text absent','elapsed_ms':a.elapsed_ms()})
+            return screen
         if action['optional'] or action['appear_ms']:
             deadline=time.monotonic()+(action['timeout_ms'] if action['optional'] else action['appear_ms'])/1000
             quiet_since,seen=time.monotonic(),screen.fingerprint

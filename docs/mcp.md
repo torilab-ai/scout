@@ -394,8 +394,8 @@ snapshot-and-ref design of agent-desktop.
 | `mobile_swipe` with `text` | Swipes inside the nearest scrollable area around that visible text (exact match), such as a chat whose messages are not controls. Refused when the text is missing, not in a scrollable area, or in more than one. The typed-path draft leaves it out for you to add by hand. |
 | `mobile_wait` | Polls until `text` appears or `absent_text` disappears. Use it instead of sleeping. On a `TIMEOUT` error it also returns the last snapshot. |
 | `mobile_check` | Scout judges one condition on a fresh screen (`text_present`, `text_absent` or `control_state`) and records it as a checkpoint. No model is used. |
-| `mobile_block` | Replays a saved setup block, after its `after` chain, inside the session: Scout runs the typed actions with no model choosing steps, and every action is recorded in the session's run with the block it came from. `Passed` when the block's `ends_on_text` is on screen; `Stopped` names the action that broke (`<block>.<action>`), and the host carries on from the current screen (no hand-off to Jev in a driver session). Also a `mobile_batch` step `{"op": "block", ...}`. At most 10 per session. |
-| `mobile_batch` | Runs up to 20 steps in one call, each guarded and recorded like a single call. Stops at the first failure or when `until_text` appears. Returns only the final screen, so end a batch at a screen you still have to read. |
+| `mobile_block` | Replays a saved setup block, after its `after` chain, inside the session: Scout runs the typed actions with no model choosing steps, and every action is recorded in the session's run with the block it came from. `Passed` when the block's `ends_on_text` is on screen; `Stopped` names the action that broke (`<block>.<action>`), and the host carries on from the current screen (no hand-off to Jev in a driver session). Also a `mobile_batch` step `{"op": "block", ...}`. At most 10 per session. With `resume=true` it starts after the furthest block whose end text is on screen, when the last replay on this device ran it with the same params. During a replay Scout moves on as soon as the next step's control is on the changed screen. |
+| `mobile_batch` | Runs up to 20 steps in one call, each guarded and recorded like a single call. Stops at the first failure or when `until_text` appears. Returns only the final screen; a `read` step adds the text of the screen it is on to the results, so a batch can pass through screens you must judge. Any step may carry `expect_text` (and `expect_ms`): it runs only once that text shows, otherwise the batch stops there and returns that screen. |
 | `mobile_screenshot` | Saves the screen as evidence and returns its filename, following the same privacy policy as runs. `view=true` with a `reason` (1–200 characters) also returns the image. |
 | `mobile_session_end` | Writes `result.json` and `trace.json`, releases the device, and returns a typed-path draft (Android or iOS). |
 | `mobile_list_sessions` | Lists the active sessions. |
@@ -745,7 +745,9 @@ because Enter only reaches a focused field and Appium can type without focusing 
 credential and private-code fields and locally configured credentials are refused, and the
 field must then hold exactly that text. A selector may use `text_starts_with`, or an
 `EditText` `class_name` alone. `appear_ms` waits for a control that is briefly covered, and
-`optional` skips a `TAP` whose control does not appear. `REQUIRE` (`require_text`,
+`optional` skips a `TAP` whose control does not appear (once the screen has stayed the same for 2 s, or at
+`timeout_ms`); with `only_if_text` it is skipped at once unless that text is on screen, for steps that serve a
+screen that only sometimes shows. `REQUIRE` (`require_text`,
 `require_absent` or `require_account`, plus `reason`) ends the run as Blocked, naming what is
 missing, so absent test data or the wrong account never reads as an app result.
 A step's `timeout_ms` is at most 30000, except `OBSERVE` (with `wait_text`) and `REQUIRE`, which may
@@ -1049,7 +1051,8 @@ A block is `{name, platform, package, after, starts_from, ends_on, ends_on_text,
   case. With `choices`, any other value is refused.
 - `actions` are typed actions as in a case execution (`TAP`, `OBSERVE`, `REQUIRE`, `TYPE_TEXT`, `SWIPE`... with
   `appear_ms`, `wait_text`, `timeout_ms`, `optional`), all in the block's package. Write `{{param}}` in `text`,
-  `wait_text`, `require_text`, `require_absent`, `reason` or a selector's text. Params are not allowed anywhere else.
+  `wait_text`, `require_text`, `require_absent`, `reason`, `only_if_text` or a selector's text. Params are not
+  allowed anywhere else. `{{account_username}}` in a selector is the run's account, filled in when the step runs.
 - `"when": {"param": "style", "equals": ["Chibi"]}` (or `not_equals`) keeps an action only for some values, such as a
   swipe that only one style needs.
 - `PURCHASE_ENTRY` stays in the case, and blocks cannot use other blocks.

@@ -21,6 +21,7 @@ import json
 import re
 import secrets
 import time
+from pathlib import Path
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from threading import Lock, RLock
@@ -77,9 +78,26 @@ CHECK_ID = re.compile(r'^[A-Za-z0-9_-]{1,40}$')
 MAX_CHECKS = 12
 MAX_COVERED = 6  # saved cases one session can record results for
 MAX_BATCH = 20
-BATCH_OPS = frozenset({'tap', 'long_press', 'type', 'clear', 'swipe', 'back', 'wait', 'check', 'snapshot', 'find', 'block'})
+BATCH_OPS = frozenset({'tap', 'long_press', 'type', 'clear', 'swipe', 'back', 'wait', 'check', 'snapshot', 'find', 'block', 'read'})
+READ_LIMIT = 4000  # characters of screen text a batch `read` step returns
 MAX_BLOCKS = 10  # setup-block replays per session
 BLOCK_TIMEOUT_SECONDS = 900
+
+
+def _block_state_path(serial: str, package: str) -> Path:
+    # What the last setup-block replay on this device left: the chain's blocks with their revisions and params.
+    return ROOT / 'runner-output' / '.block-state' / (re.sub(r'[^A-Za-z0-9_.-]', '_', f'{serial}-{package}') + '.json')
+
+
+def _read_block_state(serial: str, package: str) -> list[dict[str, Any]]:
+    try:return list(json.loads(_block_state_path(serial, package).read_text()).get('chain') or [])
+    except (OSError, ValueError, AttributeError):return []
+
+
+def _write_block_state(serial: str, package: str, chain: list[dict[str, Any]]) -> None:
+    path = _block_state_path(serial, package)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({'chain': chain, 'saved_at': time.time()}))
 # Batch actions that may carry their own wait_text (and timeout_ms): the step ends when that text is on screen.
 WAITING_OPS = frozenset({'tap', 'long_press', 'type', 'clear', 'swipe', 'back'})
 
@@ -1105,10 +1123,12 @@ class DriverSession(WebSessionMixin):
         return f'@{snapshot.id}:e{matches[0].index}'
 
     def block(self, name: str, params: dict[str, dict[str, str]] | None = None, shared_params: dict[str, str] | None = None,
-              account_username: str = '') -> dict[str, Any]:
+              account_username: str = '', resume: bool = False) -> dict[str, Any]:
         """Replay a saved setup block, after the blocks its `after` chain needs, on this session's device and record
         every action in this session's trace. No model chooses a step. Passed when the block's ends_on_text is on screen;
-        on a stop the reply names the action and the host carries on from the current screen itself."""
+        on a stop the reply names the action and the host carries on from the current screen itself. With resume, the
+        replay starts after the furthest block of the chain whose end text is on screen now, when the last replay on this
+        device ran that part of the chain with the same revisions and params."""
         if self.ended is not None:raise DriverError('SESSION_ENDED', 'This session has ended.', 'Start a new session.', retry='never')
         if self.platform == 'Web':raise DriverError('UNSUPPORTED_ACTION', 'Setup blocks run on Android and iOS sessions.', retry='never')
         if self.blocks_run >= MAX_BLOCKS:raise DriverError('INVALID_ARGS', f'A session replays at most {MAX_BLOCKS} setup blocks.', retry='never')
@@ -1137,6 +1157,21 @@ class DriverSession(WebSessionMixin):
             raise bad(f'{" -> ".join(names)} checks the signed-in account: pass account_username.')
         if any(a['operation'] == 'PURCHASE_ENTRY' for a in expanded['actions']):raise bad('Setup blocks cannot buy.')
         agent = self.agent
+        skipped: list[dict[str, Any]] = []
+        mark = lambda record: {'block': record['block'], 'revision': record['revision'], 'params': record['params']}
+        if resume:
+            screen_now, _ = self._fresh()
+            visible = agent.redact(screen_now.text).casefold()
+            before = _read_block_state(self.serial, self.package)
+            for k in range(len(records) - 1, -1, -1):
+                block_k = setup_blocks.load(self.platform, self.package, records[k]['block'], revision=records[k]['revision'])
+                end_text = re.sub(r'\{\{\s*([^{}\s]*)\s*\}\}', lambda m: records[k]['params'].get(m.group(1), m.group(0)), block_k['ends_on_text'])
+                if [mark(r) for r in records[:k + 1]] == before[:k + 1] and end_text.casefold() in visible:
+                    skipped = records[:k + 1]
+                    break
+        skip_ids = {i for record in skipped for i in record['action_ids']}
+        if skipped:
+            expanded = {**expanded, 'actions': [a for a in expanded['actions'] if a['id'] not in skip_ids]}
         saved = (agent.execution, agent.execution_template, agent.boundary, agent.account_username, agent.account_source)
         self.blocks_run += 1
         first_step = len(agent.history)
@@ -1148,7 +1183,9 @@ class DriverSession(WebSessionMixin):
         started = time.monotonic()
         try:
             runner.replay.update(mode='replaying')
-            for position, action in enumerate(agent.execution['actions']):
+            actions_now = agent.execution['actions']
+            for position, action in enumerate(actions_now):
+                runner.this_action, runner.next_action = action, (actions_now[position + 1] if position + 1 < len(actions_now) else None)
                 try:runner.run_action(action)
                 except Exception as exc:
                     runner.stopped(exc, position, action)
@@ -1165,6 +1202,7 @@ class DriverSession(WebSessionMixin):
         screen, foreground = self._fresh()
         reached = target['ends_on_text'].casefold() in agent.redact(screen.text).casefold()
         status = 'Passed' if runner.replay['mode'] == 'replayed' and reached else 'Stopped'
+        _write_block_state(self.serial, self.package, [mark(r) for r in records] if status == 'Passed' else [])
         agent.history.append({'step': len(agent.history), 'driver': True, 'operation': 'BLOCK', 'label': name, 'block_chain': names,
                               'status': status, 'replay': runner.replay, 'blocks': records, 'screenshot': None, 'elapsed_ms': agent.elapsed_ms()})
         agent._save_partial_trace()
@@ -1172,6 +1210,10 @@ class DriverSession(WebSessionMixin):
         reply = {'block': name, 'chain': names, 'status': status, 'replayed': runner.replay['replayed'], 'total': runner.replay['total'],
                  'ends_on_text': target['ends_on_text'], 'reached_end_screen': reached, 'seconds': round(time.monotonic() - started, 1),
                  'first_step': first_step, 'last_step': len(agent.history) - 2}
+        if skipped:
+            reply['resumed_after'] = skipped[-1]['block']
+            reply['note'] = (f'Started after {skipped[-1]["block"]}: its end text was on screen and the last replay on this device ran '
+                             'it with the same params. Changes made by hand since then are still there.')
         if status != 'Passed':
             reply['stopped'] = {k: runner.replay[k] for k in ('stop_reason', 'action_id', 'operation', 'detail') if k in runner.replay} or {'detail': 'The end screen text is not on screen.'}
             reply['next'] = 'Carry on from the current screen yourself to reach the block\'s end screen, then continue the case.'
@@ -1196,11 +1238,29 @@ class DriverSession(WebSessionMixin):
                     raise DriverError('INVALID_ARGS', f'Step {index}: wait_text applies to {", ".join(sorted(WAITING_OPS))}.', retry='never')
                 if not isinstance(text, str) or not text.strip() or len(text) > 240 or type(timeout) is not int or not 100 <= timeout <= 60000:
                     raise DriverError('INVALID_ARGS', f'Step {index}: wait_text must be 1–240 characters and timeout_ms 100–60000.', retry='never')
+            if step.get('expect_text') is not None:
+                text, timeout = step['expect_text'], step.get('expect_ms', 3000)
+                if not isinstance(text, str) or not text.strip() or len(text) > 240 or type(timeout) is not int or not 0 <= timeout <= 30000:
+                    raise DriverError('INVALID_ARGS', f'Step {index}: expect_text must be 1–240 characters and expect_ms 0–30000.', retry='never')
         start = self.last_snapshot
         results: list[dict[str, Any]] = []
         stopped = None
         for index, step in enumerate(steps):
             op = step['op']
+            if step.get('expect_text') is not None:
+                # The step runs only on the screen it was written for: otherwise the batch stops here and returns that screen.
+                expected = step['expect_text'].strip()
+                on_screen = self.last_snapshot is not None and expected.casefold() in self.agent.redact(self.last_snapshot.screen.text).casefold()
+                if not on_screen:
+                    try:
+                        self.wait(expected, None, max(int(step.get('expect_ms', 3000)), 100), 250)
+                        on_screen = True
+                    except DriverError as exc:
+                        if exc.code != 'TIMEOUT':raise
+                if not on_screen:
+                    results.append({'index': index, 'op': op, 'ok': False, 'code': 'NOT_EXPECTED_SCREEN', 'message': f'{expected!r} is not on screen; the step was not run.'})
+                    stopped = 'expect_text'
+                    break
             self._step_wait = (step['wait_text'].strip(), step.get('timeout_ms', 5000)) if op in WAITING_OPS and step.get('wait_text') is not None else None
             try:
                 if op == 'tap':reply = self.tap(self._target_ref(step))
@@ -1218,7 +1278,8 @@ class DriverSession(WebSessionMixin):
                                                       step.get('required', True), step.get('context_text', ''), int(step.get('timeout_ms', 0)), int(step.get('poll_ms', 250)),
                                                       step.get('near_text', ''), step.get('since', ''), step.get('rules'), step.get('tolerance_s', 2), step.get('case_id', ''))
                 elif op == 'find':reply = self.find(step.get('query', ''))
-                elif op == 'block':reply = self.block(str(step.get('name', '')), step.get('params'), step.get('shared_params'), str(step.get('account_username', '')))
+                elif op == 'block':reply = self.block(str(step.get('name', '')), step.get('params'), step.get('shared_params'), str(step.get('account_username', '')), step.get('resume') is True)
+                elif op == 'read':reply = self.snapshot()
                 else:reply = self.snapshot()
             except DriverError as exc:
                 self._step_wait = None
@@ -1232,8 +1293,14 @@ class DriverSession(WebSessionMixin):
                 raise DriverError('INVALID_ARGS', f'Step {index}: {str(exc)[:200]}', retry='never', details={'failed_step': index, 'results': results}) from None
             summary = {'index': index, 'op': op, 'ok': True}
             self._step_wait = None
-            for key in ('step', 'page_changed', 'verdict', 'id', 'matches', 'status', 'replayed'):
+            for key in ('step', 'page_changed', 'verdict', 'id', 'matches', 'status', 'replayed', 'resumed_after'):
                 if key in reply:summary[key] = reply[key]
+            if op == 'read' and self.last_snapshot is not None:
+                # The text of a screen the batch passes through, so the host can judge it afterwards without stopping there.
+                text = self.agent.redact(self.last_snapshot.screen.text)
+                summary['text'] = text[:READ_LIMIT]
+                if len(text) > READ_LIMIT:summary['text_truncated'] = True
+                if step.get('label'):summary['label'] = str(step['label'])[:80]
             results.append(summary)
             if until_text and self.last_snapshot is not None and until_text.casefold() in self.agent.redact(self.last_snapshot.screen.text).casefold():
                 stopped = 'until_text'

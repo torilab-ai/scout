@@ -76,6 +76,9 @@ class Action(Strict):
     text: str = Field(default='', max_length=1000)  # Matches the device typing limit (INPUT_LIMIT), so limit tests can type past a field's cap.
     # TAP only: skip the action when the control does not appear within timeout_ms.
     optional: bool = False
+    # Optional TAP only: skipped at once unless this text is on screen (e.g. the leftover draft's "Step 2 of 3"),
+    # so steps for a screen that only sometimes shows cost nothing when it does not.
+    only_if_text: str = Field(default='', max_length=240)
     # Wait this long for the selected control, for example while a toast covers it.
     appear_ms: int = Field(default=0, ge=0, le=30000)
     # REQUIRE: end the run as Blocked unless this is visible within timeout_ms, naming what is missing.
@@ -107,6 +110,8 @@ class Action(Strict):
             raise ValueError('Only TYPE_TEXT takes text.')
         if self.optional and self.operation != 'TAP':
             raise ValueError('Only TAP can be optional.')
+        if self.only_if_text and not self.optional:
+            raise ValueError('only_if_text needs optional: true.')
         if self.operation == 'REQUIRE' and (sum((bool(self.require_text.strip()), bool(self.require_absent.strip()), self.require_account)) != 1 or not self.reason.strip()):
             raise ValueError('REQUIRE needs a reason and exactly one of require_text, require_absent or require_account.')
         if self.operation != 'REQUIRE' and (self.require_text or self.require_absent or self.require_account or self.reason):
