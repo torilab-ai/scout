@@ -314,16 +314,22 @@ class Agent:
 
     @staticmethod
     def screen_cycle(fingerprints:list[str],max_period:int=4)->int|None:
-        """Return a navigation cycle only after observing it three times."""
-        for period in range(2,min(max_period,len(fingerprints)//2)+1):
-            if len(fingerprints)>=period*3 and fingerprints[-period:]==fingerprints[-2*period:-period]:
+        """Return a navigation cycle only after observing it three times in a row. A cycle moves between at least two
+        screens: staying on one screen (a REQUIRE or repeated taps that do not navigate) is not a loop."""
+        for period in range(2,min(max_period,len(fingerprints)//3)+1):
+            last=fingerprints[-period:]
+            if len(set(last))>1 and fingerprints[-2*period:-period]==last and fingerprints[-3*period:-2*period]==last:
                 return period
         return None
 
     def recent_screen_cycle(self,screen:Screen)->int|None:
         fingerprints=[]
+        # Only the decision agent's own navigation counts: saved-path and setup-block steps (they carry an action_id)
+        # are verified replay, and a setup's Back/Close/Confirm sequence is not the agent looping.
+        replayed=[index for index,entry in enumerate(self.history) if entry.get('action_id')]
+        own=self.history[replayed[-1]+1:] if replayed else self.history
         # Keep enough observations to confirm the longest supported cycle three times.
-        for entry in self.history[-12:]:
+        for entry in own[-12:]:
             fingerprint=entry.get('after_fingerprint') or entry.get('screen',{}).get('fingerprint')
             if fingerprint:fingerprints.append(fingerprint)
         if not fingerprints or fingerprints[-1]!=screen.fingerprint:

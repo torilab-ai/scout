@@ -66,23 +66,33 @@ class ObserveForeground(Node):
 
 
 LOADING_WAIT_SECONDS=30
+# Progress copy an app shows while it works: a verb in -ing ending in an ellipsis ("Creating Mio's face…", "Refining…",
+# "Writing Mio's story…", "Loading..."), or a stated wait ("Usually a few seconds", "This can take a few minutes").
+PROGRESS_TEXT=re.compile(r"(?:^|·\s*)[A-Z][a-z]+ing\b[^·…\n]{0,40}(?:…|\.\.\.)\s*(?=·|$)|\b(?:usually a few seconds|can take a few (?:seconds|minutes)|please wait|just a moment)\b",re.I|re.M)
+
+
+def loading(screen)->bool:
+    """True while the app shows nothing at all, or shows progress copy, so acting now would interrupt it."""
+    if screen is None:return False
+    if not screen.elements and not screen.text.strip():return True
+    return bool(PROGRESS_TEXT.search(screen.text))
 
 
 class LoadingWait(Node):
     name='loading_wait';role='perception';locked=True
-    summary='Wait out a loading overlay that leaves the app with no text and no controls before the decision agent may give up.'
+    summary='Wait out a loading screen (no text and no controls, or progress text such as "Creating…") before the decision agent acts.'
     requires=('foreground',)
     def run(self,ctx:RunContext):
         agent=ctx.agent;screen=ctx.screen
-        if screen is None or screen.elements or screen.text.strip() or ctx.foreground!=agent.config.package:return None
-        # A spinner over a dimmed screen (Twomi after "Bring Mio to life") hides the whole tree; an empty tree is
-        # not a dead end until it stays empty for LOADING_WAIT_SECONDS.
+        if not loading(screen) or ctx.foreground!=agent.config.package:return None
+        # A spinner over a dimmed screen (Twomi after "Bring Mio to life") hides the whole tree, and "Creating Mio's face…"
+        # still shows Back: tapping it then abandons the work. Wait up to LOADING_WAIT_SECONDS for the screen to settle.
         started=time.monotonic()
         while time.monotonic()-started<LOADING_WAIT_SECONDS:
             if ctx.config.should_stop and ctx.config.should_stop():return None
             time.sleep(1)
             fresh=agent.device.observe()
-            if fresh.elements or fresh.text.strip():
+            if not loading(fresh):
                 ctx.screen=fresh
                 if agent.boundary:agent.boundary.check(agent.device.foreground(),fresh)
                 agent.history.append({'step':ctx.step,'operation':'WAIT','label':'Loading screen','note':'waited for content','waited_ms':int((time.monotonic()-started)*1000),'elapsed_ms':agent.elapsed_ms()})

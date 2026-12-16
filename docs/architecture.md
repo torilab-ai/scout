@@ -51,7 +51,11 @@ teardown  evidence_drain → lifecycle_restore → execution_evidence → sandbo
 ```
 
 `loading_wait` holds the step for up to 30 s while the app shows no text and no controls (a loading overlay
-hides the whole tree), so the decision agent does not give up on a spinner.
+hides the whole tree), or shows progress text such as "Creating Mio's face…", "Refining…" or "Usually a few seconds",
+so the decision agent neither gives up on a spinner nor taps Back while the app is still working.
+
+`done` refuses a DONE below 0.5 confidence while required checkpoints are still unseen and steps remain, at most twice
+a run; the refusal's note names the open checks so the decision agent keeps going instead of ending Inconclusive early.
 
 Run `scout nodes` to print the pipeline that is actually assembled, including
 installed plugins and disabled nodes.

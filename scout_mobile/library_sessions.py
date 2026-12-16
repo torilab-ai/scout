@@ -26,6 +26,17 @@ INPUT_WAIT_SECONDS = 120  # How long an unattended case may wait for text nobody
 ENDED = {'passed_over': 'The batch was stopped before this case.', 'phone_lost': 'The phone was disconnected and did not come back.',
          'repeated_errors': 'Runs kept ending with errors, so the batch stopped before this case.', 'cleanup_failed': 'The device was not left clean after another case, so the batch stopped.'}
 ID = r'^[A-Za-z0-9_-]{1,80}$'
+# A batch may hold a whole QC ticket file (100+ cases); the dashboard freezes FREEZE_CHUNK of them per request.
+MAX_BATCH_CASES = 500
+FREEZE_CHUNK = 100
+
+
+def freeze_cases(client: Any, workspace_id: str, selected: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Frozen definitions of the selected cases, in order. The dashboard freezes at most FREEZE_CHUNK cases a request,
+    so a larger batch (a QC ticket file of 114 cases) is frozen in parts."""
+    return [case for start in range(0, len(selected), FREEZE_CHUNK)
+            for case in client.request('/api/library', {'action': 'freeze', 'workspace': workspace_id, 'cases': selected[start:start + FREEZE_CHUNK],
+                                                        'runner_capabilities': capabilities()})['cases']]
 
 
 class Sessions:
@@ -90,9 +101,9 @@ class Sessions:
             cases=[preview['case']]
         else:
             selected=packet.get('cases')
-            if not isinstance(selected,list) or not 1<=len(selected)<=100:
-                raise ValueError('Select 1–100 saved cases in execution order.')
-            cases=client.request('/api/library',{'action':'freeze','workspace':packet['workspace_id'],'cases':selected,'runner_capabilities':capabilities()})['cases']
+            if not isinstance(selected,list) or not 1<=len(selected)<=MAX_BATCH_CASES:
+                raise ValueError(f'Select 1–{MAX_BATCH_CASES} saved cases in execution order.')
+            cases=freeze_cases(client,packet['workspace_id'],selected)
         platform=cases[0]['platform']
         def valid_app(c):
             if platform=='Web':

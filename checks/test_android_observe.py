@@ -69,3 +69,35 @@ class AndroidObserveTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class HideKeyboardTest(unittest.TestCase):
+    """A Back press with the keyboard already closed reaches the app (Twomi then asks "Discard Changes")."""
+
+    def device(self, dumpsys: str | Exception):
+        device = AndroidDevice('fake')
+        sent = []
+
+        def command(*args, **_kwargs):
+            if args[:3] == ('shell', 'dumpsys', 'input_method'):
+                if isinstance(dumpsys, Exception):raise dumpsys
+                return CompletedProcess(args, 0, dumpsys.encode(), b'')
+            sent.append(args)
+            return CompletedProcess(args, 0, b'', b'')
+        device.command = command
+        return device, sent
+
+    def test_back_only_while_the_keyboard_is_up(self):
+        device, sent = self.device('  mInputShown=true\n  mIsInputViewShown=true')
+        device.hide_keyboard()
+        self.assertEqual(sent, [('shell', 'input', 'keyevent', '4')])
+        device, sent = self.device('  mInputShown=false\n  mIsInputViewShown=true')
+        device.hide_keyboard()
+        self.assertEqual(sent, [])
+
+    def test_unknown_keyboard_state_keeps_the_back_press(self):
+        for dumpsys in ('no such field', DeviceError('adb failed')):
+            device, sent = self.device(dumpsys)
+            self.assertIsNone(device.keyboard_shown())
+            device.hide_keyboard()
+            self.assertEqual(sent, [('shell', 'input', 'keyevent', '4')])

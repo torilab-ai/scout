@@ -4,11 +4,12 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from scout_mobile.device import Screen
-from scout_mobile.engine.nodes.guards import LoadingWait, LOADING_WAIT_SECONDS
+from scout_mobile.engine.nodes.guards import LoadingWait, LOADING_WAIT_SECONDS, loading
 
 PKG = 'com.example.app'
 EMPTY = Screen('<hierarchy/>', [], '', 'empty', 1080, 2340)
-LOADED = Screen('<hierarchy/>', [], 'Creating Mio', 'loaded', 1080, 2340)
+LOADED = Screen('<hierarchy/>', [], 'Is this the Mio you imagined? · Anime · Yes, that\'s Mio', 'loaded', 1080, 2340)
+CREATING = Screen('<hierarchy/>', [], "Is this the Mio you imagined? · Edit · Creating Mio's face… · Usually a few seconds. · Back", 'creating', 1080, 2340)
 
 
 def context(screens, foreground=PKG):
@@ -34,6 +35,20 @@ class LoadingWaitTests(unittest.TestCase):
         self.assertIsNone(self.run_node(ctx))
         self.assertIs(ctx.screen, EMPTY)
         self.assertEqual(ctx.agent.history, [])
+
+    def test_progress_text_waits_until_it_goes(self):
+        ctx = context([CREATING, CREATING, LOADED])
+        ctx.screen = CREATING
+        self.assertIsNone(self.run_node(ctx))
+        self.assertIs(ctx.screen, LOADED)
+        self.assertEqual(ctx.agent.history[-1]['label'], 'Loading screen')
+
+    def test_progress_wording(self):
+        def screen(text): return Screen('<hierarchy/>', [], text, 'x', 1080, 2340)
+        for text in ['Describe her · Refining… · Surprise me', "Mio's story · Writing Mio's story… · worth the wait", 'Bringing Mio to life · This can take a few minutes', 'Loading...']:
+            self.assertTrue(loading(screen(text)), text)
+        for text in ['Discard Changes · Are you sure you want to proceed? · Cancel · Confirm', 'Pick a style · Describe her · Refine again · 32 / 300', "Mio is ready · How was your day? · Say hi", 'Settings · Something… else entirely went here and is long enough']:
+            self.assertFalse(loading(screen(text)), text)
 
     def test_screen_with_content_is_not_delayed(self):
         ctx = context([])

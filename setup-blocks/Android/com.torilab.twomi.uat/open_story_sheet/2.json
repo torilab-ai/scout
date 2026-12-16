@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "name": "open_story_sheet",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps Edit on the written story to open the story sheet. From the CA-5567 setup generator.",
+  "starts_from": "Tell her more with the story written by Twomi (create_tell_more).",
+  "ends_on": "The open story sheet (the avatar's story, Try again, Save).",
+  "ends_on_text": "Try again",
+  "after": "create_tell_more",
+  "params": [],
+  "controls": [],
+  "screen_names": [
+    "story sheet on Tell her more"
+  ],
+  "actions": [
+    {
+      "id": "open_sheet",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Edit"
+      },
+      "appear_ms": 5000,
+      "wait_text": "Try again",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 2,
+  "fingerprint": "3fdb34d978fcdfb042ee7b19d9fc3f3c9ece97c4f6db352f430b53d8d146dce6",
+  "saved_at": "2026-12-16T05:14:07+00:00"
+}

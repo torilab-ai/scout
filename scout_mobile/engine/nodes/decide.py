@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import time
 from ... import model
-from ..node import Node, RunContext
+from ..node import NEXT_STEP, Node, RunContext
 
 
 class JevDecision(Node):
@@ -52,13 +52,33 @@ class RecordDecision(Node):
         ctx.entry={'step':ctx.step,'elapsed_ms':agent.elapsed_ms(),'operation':ctx.op,'target':decision['target'],'label':agent.redact(selected.label) if selected else None,'resource_id':selected.resource_id if selected else None,'confidence':decision['confidence'],'model':decision['model'],'latency_ms':decision['latency_ms'],'before_fingerprint':ctx.screen.fingerprint,'jev':agent.redact_object(decision['jev']),'timings_ms':ctx.phases}
 
 
+DONE_MIN_CONFIDENCE=0.5
+DONE_REFUSALS=2
+
+
+def refuse_done(agent,decision,step)->list[str]:
+    """The required checkpoints still unseen when a DONE should be refused: low confidence, steps left, refusals left."""
+    if not agent.checkpoints or (decision.get('confidence') or 0)>=DONE_MIN_CONFIDENCE:return []
+    if step>=agent.config.max_steps-1:return []
+    if sum(entry.get('operation')=='DONE_REFUSED' for entry in agent.history)>=DONE_REFUSALS:return []
+    verdicts=agent.checkpoint_verdicts
+    return [item['expected'][:120] for item in agent.checkpoints if item['required'] and verdicts.get(item['id'],{}).get('verdict') not in ('satisfied','violated')]
+
+
 class Done(Node):
     name='done';role='verification';locked=True
-    summary='On DONE, re-observe and let checkpoints or the visible-text assertion decide the result.'
+    summary='On DONE, re-observe and let checkpoints or the visible-text assertion decide the result; a low-confidence DONE with required checkpoints unseen is refused (twice at most) while steps remain.'
     requires=('entry','phases','loop_started')
     def run(self,ctx:RunContext):
         if ctx.op!='DONE':return None
         agent=ctx.agent;phases=ctx.phases;entry=ctx.entry;step=ctx.step
+        open_checks=refuse_done(agent,ctx.decision,step)
+        if open_checks:
+            # A weak DONE with required checkpoints still unseen ends a run Inconclusive that had steps left to finish.
+            entry['operation']='DONE_REFUSED'
+            entry['note']='DONE refused: these required checks have not been seen yet, so keep following the goal: '+'; '.join(open_checks)
+            agent.history.append(entry)
+            return NEXT_STEP
         started=time.perf_counter()
         final=agent.device.observe()
         if agent.boundary:agent.boundary.check(agent.device.foreground(),final)

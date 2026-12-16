@@ -14,7 +14,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from .config import ROOT, fixed_uat_passwords, named_account
-from .skill_import import SOURCE_LABEL
+from .skill_import import RUN_CASE, SOURCE_LABEL
 
 ACTORS_FILE = ROOT / 'data-profiles' / 'actors.json'
 APPS_FILE = ROOT / 'data-profiles' / 'apps.json'
@@ -89,6 +89,18 @@ def load(path: Path | None = None) -> list[Actor]:
     return actors
 
 
+def default_key(path: Path | None = None) -> str:
+    """The actor for cases that do not say which account they need (`default_actor` in actors.json), or ''. QC tables
+    often leave the main test account unsaid ("The user is on step 2 Look")."""
+    path = path or ACTORS_FILE
+    if not path.is_file():
+        return ''
+    key = str(json.loads(path.read_text(encoding='utf-8')).get('default_actor') or '')
+    if key:
+        find(load(path), key)
+    return key
+
+
 def _write(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix('.tmp')
@@ -119,7 +131,8 @@ def save(value: dict[str, Any], dry_run: bool = True, path: Path | None = None) 
         warnings.append('No phrases: only cases that name this actor in account_role will use it.')
     if not dry_run:
         updated = [actor if item.key == actor.key else item for item in actors] if existing else [*actors, actor]
-        _write(path, {'version': 1, 'actors': [item.model_dump(exclude_defaults=True) for item in updated]})
+        default = default_key(path)
+        _write(path, {'version': 1, **({'default_actor': default} if default else {}), 'actors': [item.model_dump(exclude_defaults=True) for item in updated]})
     return {'dry_run': dry_run, 'action': 'update' if existing else 'create', 'actor': actor.model_dump(), 'warnings': warnings}
 
 
@@ -144,14 +157,16 @@ def ticket_balances(spending: dict[str, int], facts: dict[str, dict[str, Any]] |
     return rows
 
 
-def short_of_tickets(balances: list[dict[str, Any]], database: str) -> list[str]:
-    """Why a batch must not start: an account with too few tickets, or one whose balance could not be read."""
+def short_of_tickets(balances: list[dict[str, Any]], database: str, emails: dict[str, str] | None = None) -> list[str]:
+    """Why a batch must not start: an account with too few tickets, or one whose balance could not be read. With emails,
+    each account also shows its login email, so the tester tops up the right one in the admin tool."""
     reasons = []
     for row in balances:
+        name = f"{row['account']} ({emails[row['account']]})" if emails and emails.get(row['account']) else row['account']
         if row['tickets'] is None:
-            reasons.append(f"Could not read the ticket balance of {row['account']}, whose cases need about {row['needed']}. {database}".strip())
+            reasons.append(f"Could not read the ticket balance of {name}, whose cases need about {row['needed']}. {database}".strip())
         elif not row['enough']:
-            reasons.append(f"{row['account']} has {row['tickets']} tickets, but its cases need about {row['needed']}. "
+            reasons.append(f"{name} has {row['tickets']} tickets, but its cases need about {row['needed']}. "
                            f"Top it up with at least {row['needed'] - row['tickets']} more, then start the batch again.")
     return reasons
 
@@ -263,6 +278,79 @@ def pick_actor(case: dict[str, Any], actors: list[Actor]) -> dict[str, Any]:
     return {'actor': actor.key, 'why': f'The preconditions say "{phrases[0]}".'}
 
 
+_STATED_SPEND = re.compile(r'(?<![\w.])(\d{1,5})\s+(?:tickets?|credits?)\s+(?:is|are)\s+(?:taken|charged|used|deducted|spent)\b'
+                           r'|\b(?:takes|charges|costs|uses|spends)\s+(?:about\s+)?(\d{1,5})\s+(?:tickets?|credits?)\b', re.I)
+
+
+def spend_estimate(case: dict[str, Any]) -> int:
+    """Tickets a case may spend: the most of what it states ("spends 2 tickets", "1 ticket is taken") and of its own steps
+    that tap a spending control from data-profiles/apps.json (one ticket each unless the step says more). QC tables rarely
+    state a cost; they say "Tap Bring to life"."""
+    preconditions = stated_needs(case)
+    stated = [int(value) for value in re.findall(r'\bspends (?:about )?(\d{1,5}) (?:ticket|credit)', preconditions)]
+    stated += [int(a or b) for a, b in _STATED_SPEND.findall(str(case.get('expected') or ''))]
+    patterns = spend_labels(str(case.get('app_id') or ''))
+    tapped = 0
+    # Setup text before "Then run the case:" belongs to the saved path; "Look at the Bring to life button" spends nothing.
+    for line in str(case.get('steps') or '').split(RUN_CASE)[-1].splitlines():
+        if not (tap := re.search(r'\b(?:tap|taps|tapped|press|click)\s+(?:on\s+)?(?:the\s+)?["\u201c]?(.+)', line, re.I)):
+            continue
+        label = tap[1].strip(' ."\u201d')
+        if any(re.search(pattern, label, re.I) for pattern in patterns):
+            price = re.search(r'(\d{1,5})\s+tickets?\b', label)
+            tapped += int(price[1]) if price else 1
+    return max([tapped, *stated], default=0)
+
+
+DEFAULT_WHY = 'The case does not say, so it uses the default actor.'
+# Words that name a kind of account; a case using one but matched to no actor may need an actor of its own.
+_ACCOUNT_WORDS = re.compile(r'\b(?:subscri\w+|premium|vip|banned|blocked|suspended|verified|unverified|guest|signed[- ]out|logged[- ]out|'
+                            r'(?:free|paid|trial) (?:user|account|plan)|level \d+|followers?|admin|moderator|minor|under 18|second account|'
+                            r'another account|other account|new account)\b', re.I)
+# A control that looks like it costs something: tickets, coins, a price or a purchase.
+_PAID_LOOK = re.compile(r'\b(?:\d+\s*(?:tickets?|coins?|credits?|gems?|diamonds?)|tickets?|coins?|buy|purchase|pay|subscribe|premium|top ?up|unlock)\b|[$€£₫]\s*\d', re.I)
+_TAP = re.compile(r'\b(?:tap|taps|tapped|press|click)\s+(?:on\s+)?(?:the\s+)?["\u201c]?(.+)', re.I)
+
+
+def readiness(cases: list[dict[str, Any]], rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What a new ticket's cases lack before a batch, so a tester fixes it first instead of reading Inconclusive results:
+    cases with no setup block or saved path (grouped by module, so one walk covers each), cases that fall back to the
+    default account, and steps that tap a control that looks paid but is not a known spending control. Warns only."""
+    by_id = {case['id']: case for case in cases}
+    groups: list[dict[str, Any]] = []
+    modules: dict[str, list[str]] = {}
+    for case in cases:
+        actions = (case.get('execution') or {}).get('actions') or []
+        if not actions:
+            trace = re.search(r'Trace: ([^;]+);', str(case.get('preconditions') or ''))
+            modules.setdefault(trace[1].strip() if trace and trace[1].strip() != 'none' else 'No module', []).append(case['title'])
+    if modules:
+        groups.append({'check': 'no_start_point', 'cases': sum(map(len, modules.values())),
+                       'why': 'No setup block or saved path, so Scout\'s AI starts from the app\'s opening screen and has to find the screen '
+                              'the case needs. Walk each module\'s screens once in driver mode and save a setup block with screen_names '
+                              'in the words these cases use, then re-import so the cases pick it.',
+                       'modules': [{'module': name, 'cases': len(titles), 'titles': titles} for name, titles in sorted(modules.items(), key=lambda item: -len(item[1]))]})
+    defaulted = [row for row in rows if row.get('actor_why') == DEFAULT_WHY]
+    if defaulted:
+        named = [row['title'] for row in defaulted if _ACCOUNT_WORDS.search(stated_needs(by_id.get(row['case_id'], {})))]
+        groups.append({'check': 'default_account', 'cases': len(defaulted),
+                       'why': 'The preconditions name no known kind of account, so these use the default actor. Check that it fits; a '
+                              'case that names an account kind no actor covers (listed under names_account) may need save_actor.',
+                       'names_account': named, 'titles': [row['title'] for row in defaulted]})
+    unlisted: dict[str, list[str]] = {}
+    for case in cases:
+        patterns = spend_labels(str(case.get('app_id') or ''))
+        for line in str(case.get('steps') or '').split(RUN_CASE)[-1].splitlines():
+            if (tap := _TAP.search(line)) and _PAID_LOOK.search(label := tap[1].strip(' ."\u201d')) and not any(re.search(p, label, re.I) for p in patterns):
+                unlisted.setdefault(label[:80], []).append(case['title'])
+    if unlisted:
+        groups.append({'check': 'unlisted_paid_control', 'cases': len({title for titles in unlisted.values() for title in titles}),
+                       'why': 'A step taps a control that looks paid but is not in data-profiles/apps.json, so the batch counts no ticket for '
+                              'it and refuses it at run time. If it spends, add its pattern under the app\'s "spends"; if not, ignore this.',
+                       'controls': [{'label': label, 'titles': titles} for label, titles in unlisted.items()]})
+    return groups
+
+
 def case_conditions(case: dict[str, Any], styles: list[str]) -> dict[str, Any]:
     """What this case needs beyond its actor: tickets it names or spends, and styles of avatars it must already have."""
     text = stated_needs(case)
@@ -273,8 +361,10 @@ def case_conditions(case: dict[str, Any], styles: list[str]) -> dict[str, Any]:
     found = [style for style in styles if re.search(rf'(?<!\w){re.escape(style.replace("_", " "))}\s+avatars?(?!\w)', text)]
     if listed := re.search(r'\bavatars: ([^.]+)', text):
         found += [style for style in styles if _has(style.replace('_', ' '), listed[1]) and style not in found]
-    spends = re.search(r'\bspends (?:about )?(\d{1,5}) (?:ticket|credit)', text)
-    return {'min_tickets': max(amounts, default=0), 'max_tickets': min(limits, default=None), 'styles': found, 'spends': int(spends[1]) if spends else 0,
+    # "The user has 0 tickets. Tap Bring to life" tests the not-enough flow: a case cannot spend more than it says the user holds.
+    held = [*([max(amounts)] if amounts else []), *limits]
+    spends = min([spend_estimate(case), *held])
+    return {'min_tickets': max(amounts, default=0), 'max_tickets': min(limits, default=None), 'styles': found, 'spends': spends,
             'phone_check': ' '.join(message for phrase, message in NOT_LOOKED_UP.items() if _has(phrase, text))}
 
 
@@ -348,7 +438,7 @@ def check_cases(cases: list[dict[str, Any]], actors: list[Actor], chosen: dict[s
     for case in cases:
         picked = pick_actor(case, actors)
         if picked['actor'] is None and default_actor and picked['why'] == UNSTATED:
-            picked = {'actor': find(actors, default_actor).key, 'why': 'The case does not say, so it uses the default actor.'}
+            picked = {'actor': find(actors, default_actor).key, 'why': DEFAULT_WHY}
         row = {'case_id': case['id'], 'title': case['title'], 'actor': picked['actor'], 'actor_why': picked['why']}
         if picked['actor'] is None:
             row.update(status='needs_fix', account=None, why=picked['why'])

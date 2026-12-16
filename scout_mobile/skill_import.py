@@ -12,7 +12,11 @@ import re
 import uuid
 from typing import Any, Callable
 
+from . import setup_blocks
+
 COLUMNS = ('ID', 'Title', 'Story', 'Priority', 'Mode', 'Negative', 'Preconditions', 'Steps', 'Expected result', 'Trace', 'Status')
+# Optional: the setup block (from the app's MAP.md) whose end screen the steps start on, as `block | param=value | ...`.
+OPTIONAL_COLUMNS = ('Setup',)
 PRIORITIES = {'P0', 'P1', 'P2'}
 HELD_MODES = {
     'MOCK': 'Needs forced server responses: attach a sandbox fixture from a real contract, then author it as a scenario matrix variant.',
@@ -27,7 +31,8 @@ SOURCE_LABEL = '[generate-test-cases]'
 CONVERTER_VERSION = '3'
 NAMESPACE = uuid.UUID('6f0c3a52-5a0e-4c61-9d3b-2f1e7f6a9b10')
 
-_ID = re.compile(r'^TC-\d+-\d+[a-z]?$')
+# TC-6819-01 from a generate-test-cases CSV; TC-5567-STY-01 from a QC team table whose own IDs are STY-01.
+_ID = re.compile(r'^TC-\d+-(?:[A-Z]{2,8}-)?\d+[a-z]?$')
 _TBD = re.compile(r'\bTBD\b|pending contract', re.I)
 _QUOTED = re.compile(r'"([^"]+)"|“([^”]+)”|「([^」]+)」')
 # A quoted phrase in these clauses is not simply on screen, so it must stay a classification.
@@ -53,8 +58,12 @@ _LIMITATIONS = (
 
 INSTRUCTIONS = (
     'Output from the generate-test-cases skill (a cases.csv with TC-<ticket>-<NN> IDs) is the standard input for saved '
-    'Scout cases. Always convert it with import_generated_test_cases, dry run first; never map it by hand. Report held '
-    'and rejected rows to the user. Read get_test_case_template before authoring any other case. '
+    'Scout cases, and so is a QC team test case list (tc_<feature>_<date>.md from rbt_manual_testing, one table headed '
+    '# | Test Case | Pre-condition | Steps | Expected | Test Data | Priority), as a .md or .csv file (csv_path) or a Google '
+    'Sheets link (sheet_url). Always convert '
+    'them with import_generated_test_cases, dry run first; never map them by hand. Report held and rejected rows to the '
+    'user. To run a ticket, run its whole suite as one batch (run_suite_by_actor for Twomi Android UAT, else '
+    'run_test_suite with keep_going=true). Read get_test_case_template before authoring any other case. '
     'Driver mode is the default way to explore and verify on a device: mobile_session_start, act on snapshot refs, '
     'record expectations with mobile_check, then mobile_session_end. Decide from the UI tree each reply returns; do not take '
     'a screenshot after an action, view one only for a visual question, and never open saved run screenshots to choose a step. Use run_mobile_test_from_prompt only when the user '
@@ -65,11 +74,14 @@ STANDARD = {
     'tool': 'import_generated_test_cases',
     'rule': 'Never map this CSV by hand. create_test_case, update_test_case, validate_test_cases and import_test_cases refuse TC-<ticket>-<NN> titles that lack the importer footer.',
     'columns': list(COLUMNS),
+    'qc_markdown': 'A QC team file (tc_<feature>_<date>.md, columns # | Test Case | Pre-condition | Steps | Expected | Test Data | Priority) imports through the same tool: ID TC-<ticket>-<#>, Story the ticket, Mode LIVE, module the Trace, Test Data appended to the preconditions, Critical/High/Medium/Low as P0/P1/P2/P2; tracking and CMS rows are held. Rows without a Setup cell start from the setup block their preconditions name, through each block\'s screen_names.',
+    'optional_columns': {'Setup': 'The setup block whose end screen the steps start on, from setup-blocks/<platform>/<package>/MAP.md, as `block | param=value | ...`; the importer runs its whole after chain first. Leave empty when the app has no map or no block fits.'},
     'mapping': {
         'title': '<ID> <Title>, cut to 160 characters', 'goal': 'Title and Expected result, which give the checkpoint classifier context', 'suite': '<Story> <Mode>', 'ticket_key': 'Story, uppercase',
         'comparison_key': 'ID', 'steps': 'Steps, one per line', 'expected': 'Expected result',
         'preconditions': 'Preconditions plus a footer holding ID, Priority, Mode, Negative, Trace and the source hash',
         'checkpoints': 'One required classification per semicolon-separated clause, joined to the clause before it when it starts with a pronoun; final for the last clause and for stated absences or end states, during_run otherwise; plus optional during_run text_present for quoted copy that is stated plainly',
+        'execution': 'From Setup: one USE_BLOCK step per block in its after chain, each with the params it declares; the case\'s own steps then run from that block\'s end screen',
         'starting_conditions': 'Left at defaults, because the opening screen often cannot prove them; confirm prerequisites before running',
     },
     'saved_modes': ['LIVE'],
@@ -87,6 +99,152 @@ class Held(ValueError):
     """The row is valid, but Scout should not run it yet."""
 
 
+QC_COLUMNS = ('#', 'Test Case', 'Pre-condition', 'Steps', 'Expected', 'Test Data', 'Priority')
+QC_PRIORITY = {'CRITICAL': 'P0', 'HIGH': 'P1', 'MEDIUM': 'P2', 'LOW': 'P2'}
+_QC_ID = re.compile(r'^[A-Z]{2,8}-\d+[a-z]?$')
+_QC_MODULE = re.compile(r'^\*\*Module:\s*(.+?)\*\*$')
+_TICKET = re.compile(r'\b([A-Z][A-Z0-9]{1,9})-(\d+)\b')
+# Rows Scout cannot settle on a device screen, held with the reason instead of saved as LIVE cases.
+_QC_HELD = (
+    (re.compile(r'\b(tracking|analytics|event (?:fires|is sent|is logged))\b', re.I), 'Checks analytics events, which screen evidence cannot prove; check them in the analytics tool.'),
+    (re.compile(r'\bCMS\b'), 'Runs on the CMS website; import it with platform Web and the CMS start URL.'),
+)
+
+
+def is_qc_markdown(text: str) -> bool:
+    """A QC team test case file (rbt_manual_testing): one pipe table headed `| # | Test Case | Pre-condition | ...`."""
+    return any(_cells(line)[:len(QC_COLUMNS)] == list(QC_COLUMNS) for line in text.splitlines() if line.startswith('|'))
+
+
+def _cells(line: str) -> list[str]:
+    parts = re.split(r'(?<!\\)\|', line.strip())
+    return [part.replace('\\|', '|').strip() for part in parts[1:-1]]
+
+
+def _qc_ticket(lines: list[str], file_name: str, ticket: str) -> tuple[str, str]:
+    """(story, number) from an explicit ticket, a `Jira: KEY-123` line near the top, or a tc_<key><number> file name."""
+    if ticket:
+        if not (given := _TICKET.fullmatch(ticket.strip().upper())):
+            raise ValueError(f'ticket must look like CA-5567, not {ticket!r}.')
+        return given.group(0), given.group(2)
+    header = next((match for line in lines[:40] if line.strip().strip('|,"').lower().startswith('jira:') and (match := _TICKET.search(line))), None)
+    if header:
+        return header.group(0), header.group(2)
+    if named := re.search(r'tc[_ -]?([a-z]{2,10})[_ -]?(\d+)', file_name, re.I):
+        return f'{named.group(1).upper()}-{named.group(2)}', named.group(2)
+    raise ValueError('Cannot tell the ticket: pass ticket (for example CA-5567), or add a "Jira: CA-5567" line, or name the file tc_ca5567_….')
+
+
+def _qc_row(values: dict[str, str], module: str, story: str, number: str) -> dict[str, Any]:
+    """One QC table row in the generate-test-cases CSV shape."""
+    values = {key: value.replace('<br>', '\n').replace('<br/>', '\n').strip() for key, value in values.items()}
+    data = values['Test Data'] if values['Test Data'].casefold() not in {'', 'none', '-', 'n/a'} else ''
+    row = {'ID': f'TC-{number}-{values["#"]}', 'Title': values['Test Case'], 'Story': story,
+           'Priority': QC_PRIORITY.get(values['Priority'].upper(), values['Priority']), 'Mode': 'LIVE', 'Negative': '',
+           'Preconditions': ' '.join(part for part in (values['Pre-condition'], f'Test data: {data}' if data else '') if part),
+           'Steps': values['Steps'], 'Expected result': values['Expected'], 'Trace': module, 'Status': '', 'Setup': ''}
+    # What the case does, not what it needs first: a CMS setting in the preconditions is setup for an app case.
+    about = ' '.join((module, values['Test Case'], values['Steps']))
+    if reason := next((why for pattern, why in _QC_HELD if pattern.search(about)), ''):
+        row['_held'] = reason
+    return row
+
+
+def _qc_header(cells: list[str]) -> bool:
+    return [cell.strip().casefold() for cell in cells[:len(QC_COLUMNS)]] == [name.casefold() for name in QC_COLUMNS]
+
+
+def parse_qc_markdown(text: str, file_name: str = '', ticket: str = '') -> list[dict[str, Any]]:
+    """Rows in the generate-test-cases CSV shape from a QC team table, so the same import, checks and re-import rules
+    apply. Ticket from `ticket`, the file's `Jira:` line, or its name; module rows become the Trace; Test Data joins the
+    preconditions as `Test data:`; <br> becomes a line break. There is no Mode column: every row is LIVE unless it only
+    checks tracking or the CMS, which are held with the reason."""
+    story, number = _qc_ticket(text.splitlines(), file_name, ticket)
+    rows, module, in_table = [], '', False
+    for line in text.splitlines():
+        if not line.startswith('|'):
+            in_table = in_table and not line.strip() == ''
+            continue
+        cells = _cells(line)
+        if _qc_header(cells):
+            in_table = True
+            continue
+        if not in_table or all(set(cell) <= set('-: ') for cell in cells):
+            continue
+        if found := _QC_MODULE.match(cells[0]):
+            module = found.group(1).strip()
+            continue
+        if not _QC_ID.match(cells[0]) or len(cells) < len(QC_COLUMNS):
+            continue
+        rows.append(_qc_row(dict(zip(QC_COLUMNS, cells)), module, story, number))
+    if not rows:
+        raise ValueError('No test case rows found under a "| # | Test Case | Pre-condition | ..." header.')
+    return rows
+
+
+def parse_qc_csv(text: str, file_name: str = '', ticket: str = '') -> list[dict[str, Any]]:
+    """The QC table exported as CSV, or a Google Sheet in the same columns. The header row may follow title rows; a row
+    whose first cell is "Module: X" (bold or not) sets the Trace for the rows below it."""
+    table = list(csv.reader(io.StringIO(text.lstrip('\ufeff'), newline='')))
+    start = next((index for index, cells in enumerate(table) if _qc_header(cells)), None)
+    if start is None:
+        raise ValueError('No "# | Test Case | Pre-condition | Steps | Expected | Test Data | Priority" header row.')
+    story, number = _qc_ticket([','.join(cells) for cells in table[:start + 1]], file_name, ticket)
+    rows, module = [], ''
+    for cells in table[start + 1:]:
+        first = (cells[0] if cells else '').strip()
+        if found := re.match(r'^\**\s*Module:\s*(.+?)\s*\**$', first):
+            module = found.group(1).strip()
+            continue
+        if _QC_ID.match(first) and len(cells) >= len(QC_COLUMNS):
+            rows.append(_qc_row(dict(zip(QC_COLUMNS, [first, *cells[1:len(QC_COLUMNS)]])), module, story, number))
+    if not rows:
+        raise ValueError('No test case rows (IDs such as STY-01) under the QC header row.')
+    return rows
+
+
+def read_rows(text: str, file_name: str = '', ticket: str = '') -> list[dict[str, Any]]:
+    """Import rows from any input a tester brings: the QC team's markdown table, a CSV or Google Sheet in the QC
+    columns, or the generate-test-cases cases.csv."""
+    if is_qc_markdown(text):
+        return parse_qc_markdown(text, file_name, ticket)
+    first = text.lstrip('\ufeff').splitlines()[:40]
+    if any(_qc_header(cells) for cells in csv.reader(first)):
+        return parse_qc_csv(text, file_name, ticket)
+    return parse_csv(text)
+
+
+_SHEET = re.compile(r'^https://docs\.google\.com/spreadsheets/d/([A-Za-z0-9_-]{20,})(?:/[^?#]*)?(?:[?#].*)?$')
+
+
+def fetch_sheet(url: str, timeout: float = 30) -> tuple[str, str]:
+    """(CSV text, sheet title) of the tab a Google Sheets link points at, through Google's CSV export. Works for sheets
+    shared as "anyone with the link"; a private sheet answers with a sign-in page, which is refused with what to do."""
+    import urllib.error, urllib.request
+    match = _SHEET.match(url.strip())
+    if not match:
+        raise ValueError('sheet_url must be a https://docs.google.com/spreadsheets/d/<id>/… link.')
+    gid = re.search(r'[#&?]gid=(\d+)', url)
+    export = f'https://docs.google.com/spreadsheets/d/{match.group(1)}/export?format=csv' + (f'&gid={gid.group(1)}' if gid else '')
+    private = ('The sheet is not shared for reading by link. Share it as "Anyone with the link: Viewer", or use File → Download → '
+               'Comma-separated values (.csv) and pass that file as csv_path.')
+    try:
+        with urllib.request.urlopen(urllib.request.Request(export, headers={'User-Agent': 'scout-import'}), timeout=timeout) as response:
+            body = response.read(5_000_001)
+            kind, disposition = response.headers.get('Content-Type', ''), response.headers.get('Content-Disposition', '')
+    except urllib.error.HTTPError as exc:
+        raise ValueError(private if exc.code in {401, 403, 404} else f'Google Sheets answered {exc.code}.') from None
+    except urllib.error.URLError as exc:
+        raise ValueError(f'Could not reach Google Sheets: {exc.reason}.') from None
+    if len(body) > 5_000_000:
+        raise ValueError('The sheet export is over 5 MB.')
+    if 'text/csv' not in kind:
+        raise ValueError(private)
+    title = re.search(r"filename\*=UTF-8''([^;]+)|filename=\"([^\"]+)\"", disposition)
+    from urllib.parse import unquote
+    return body.decode('utf-8'), unquote((title.group(1) or title.group(2)) if title else '')
+
+
 def parse_csv(text: str) -> list[dict[str, Any]]:
     reader = csv.DictReader(io.StringIO(text.lstrip('﻿'), newline=''))
     missing = [name for name in COLUMNS if name not in (reader.fieldnames or [])]
@@ -98,8 +256,14 @@ def parse_csv(text: str) -> list[dict[str, Any]]:
 def split_steps(text: str) -> str:
     """Put `1. … 2. …` on separate lines, only following consecutive numbering."""
     text = text.strip()
+    quoted = [found.span() for found in _QUOTED.finditer(text)]
     starts, position, number = [], 0, 1
     while match := re.compile(rf'(?:^|(?<=\s)){number}[.)]\s+').search(text, position):
+        # "Go back to step 2. 2. Pick Chibi": the same number straight after this one starts the item, not this one.
+        # '"That's 3. Tap one to swap it out."' is copy, not item 3.
+        if re.match(rf'{number}[.)]\s+', text[match.end():]) or any(left < match.start() < right for left, right in quoted):
+            position = match.end()
+            continue
         starts.append(match.start())
         position, number = match.end(), number + 1
     if len(starts) < 2 or starts[0] != 0:
@@ -130,12 +294,25 @@ def merge_clauses(clauses: list[str]) -> list[str]:
     return merged
 
 
+_ITEM_NUMBER = re.compile(r'^\d+[.)]\s+')
+
+
+def numbered_items(text: str) -> list[str]:
+    """The items of a `1. … 2. …` list without their numbers, or [] when the text is not a numbered list."""
+    lines = split_steps(text).split('\n')
+    return [_ITEM_NUMBER.sub('', line).strip() for line in lines] if len(lines) > 1 else []
+
+
 def build_checkpoints(expected: str) -> list[dict[str, Any]]:
     checkpoints, literals = [], []
-    clauses = merge_clauses(split_clauses(expected))
+    items = numbered_items(expected)
+    # A numbered expected result describes one screen per step: one checkpoint each, judged during the run, the last
+    # at the end. A single checkpoint for the whole list could only be judged on the final screen.
+    clauses = [clause for item in items for clause in merge_clauses(split_clauses(item))] if items else merge_clauses(split_clauses(expected))
     for index, clause in enumerate(clauses, 1):
-        # Earlier clauses may describe earlier screens; the last one is where the flow must end.
-        scope = 'final' if index == len(clauses) or _FINAL_ONLY.search(clause) else 'during_run'
+        # Earlier clauses may describe earlier screens; the last one is where the flow must end. In a numbered list an
+        # absence belongs to its own step's screen.
+        scope = 'final' if index == len(clauses) or (not items and _FINAL_ONLY.search(clause)) else 'during_run'
         checkpoints.append({'id': f'expected_{index}', 'expected': clause, 'scope': scope, 'required': True, 'method': 'classification'})
         if not _NOT_LITERAL.search(clause):
             for match in _QUOTED.finditer(clause):
@@ -277,7 +454,44 @@ def draft_path(trace: list[dict[str, Any]], package: str, texts: list[str] | Non
 
 def source_hash(row: dict[str, Any], package: str) -> str:
     values = [str(row.get(name) or '').strip() for name in COLUMNS if name != 'Status']
+    # An empty optional column leaves the hash as it was, so older CSVs do not look changed.
+    values += [f'{name}={value}' for name in OPTIONAL_COLUMNS if (value := str(row.get(name) or '').strip())]
     return hashlib.sha256('\0'.join([*values, package, CONVERTER_VERSION]).encode()).hexdigest()[:16]
+
+
+SETUP_NOTE = 'Setup (done by the saved path before these steps; do not repeat it): '
+RUN_CASE = 'Then run the case:'
+
+
+def setup_execution(value: str, platform: str, package: str) -> tuple[dict[str, Any], str]:
+    """USE_BLOCK steps for a Setup cell (`block | param=value | ...`), and the screen they end on."""
+    name, *pairs = [part.strip() for part in value.split('|')]
+    given: dict[str, str] = {}
+    for pair in pairs:
+        key, sep, item = pair.partition('=')
+        if not sep or not key.strip():
+            raise Rejected(f'Setup {value!r}: write each param as name=value, separated by |.')
+        given[key.strip()] = item.strip()
+    try:
+        names = setup_blocks.chain(platform, package, name)
+        blocks = [setup_blocks.load(platform, package, block) for block in names]
+    except setup_blocks.BlockError as exc:
+        known = ', '.join(block['name'] for block in setup_blocks.list_blocks(platform, package)) or 'none'
+        raise Rejected(f'Setup names no saved block for this app: {exc} Saved blocks: {known}.') from None
+    claimed = {param['name'] for block in blocks for param in block['params']}
+    if unknown := sorted(set(given) - claimed):
+        raise Rejected(f'Setup {name!r}: no block in its chain takes {unknown[0]!r}; they take {", ".join(sorted(claimed)) or "none"}.')
+    actions, values = [], {}
+    for block in blocks:
+        mine = {param['name']: given[param['name']] for param in block['params'] if param['name'] in given}
+        try:
+            values.update(setup_blocks.resolve_params(block, mine))
+        except setup_blocks.BlockError as exc:
+            raise Rejected(f'Setup: {exc}') from None
+        actions.append({'id': block['name'], 'operation': 'USE_BLOCK', 'package': package, 'block': block['name'], **({'params': mine} if mine else {})})
+    ends_on = setup_blocks.PLACEHOLDER.sub(lambda match: values.get(match.group(1), match.group(0)), blocks[-1]['ends_on'])
+    execution = {'schema_version': 2, 'required_capabilities': ['setup_blocks'], 'actions': actions, 'finish': 'model', 'timeout_seconds': 900}
+    return execution, ends_on
 
 
 def convert_row(row: dict[str, Any], platform: str, package: str, project: str) -> dict[str, Any]:
@@ -297,6 +511,8 @@ def convert_row(row: dict[str, Any], platform: str, package: str, project: str) 
         raise Rejected(f'Unknown Mode {values["Mode"]!r} or Priority {values["Priority"]!r}.')
     if mode in HELD_MODES:
         raise Held(HELD_MODES[mode])
+    if row.get('_held'):
+        raise Held(row['_held'])
     if any(_TBD.search(value) for value in values.values()):
         raise Held('Marked TBD or pending contract; there is no settled result to check yet.')
     digest = source_hash(row, package)
@@ -304,6 +520,15 @@ def convert_row(row: dict[str, Any], platform: str, package: str, project: str) 
               f'Trace: {values["Trace"] or "none"}; {SPEC_STEPS}; Source: {digest}')
     preconditions = f'{values["Preconditions"]}\n\n{footer}'.strip()
     steps = split_steps(values['Steps'])
+    setup = str(row.get('Setup') or '').strip()
+    execution, picked = None, []
+    if not setup and setup_blocks.map_path(platform, package).is_file():
+        # No Setup cell (a QC table, or a CSV written without the map): start from the block the preconditions name.
+        setup, picked = setup_blocks.pick_setup(platform, package, f'{values["Preconditions"]}\n{values["Trace"]}')
+        picked = ([f'Setup picked from the preconditions: {setup}.'] if setup else []) + picked
+    if setup:
+        execution, ends_on = setup_execution(setup, platform, package)
+        steps = f'{SETUP_NOTE}{ends_on} Use the test data for anything the steps change.\n\n{RUN_CASE}\n{steps}'
     limits = {'Story': (story, 40), 'Preconditions': (preconditions, 4000), 'Steps': (steps, 8000), 'Expected result': (values['Expected result'], 4000), 'Title': (title, 4000)}
     too_long = [name for name, (value, limit) in limits.items() if len(value) > limit]
     suite = f'{story} {mode}'
@@ -313,14 +538,21 @@ def convert_row(row: dict[str, Any], platform: str, package: str, project: str) 
     return {
         'tc_id': identity,
         'source_hash': digest,
-        'warnings': [message for pattern, message in _LIMITATIONS if pattern.search(values['Expected result'] + ' ' + values['Steps'])],
-        'definition': {
+        'warnings': [message for pattern, message in _LIMITATIONS if pattern.search(values['Expected result'] + ' ' + values['Steps'])] + picked,
+        'definition': (definition := {
             'title': full_title if len(full_title) <= 160 else full_title[:159] + '…',
             'platform': platform, 'project': project, 'suite': suite, 'ticket_key': story, 'app_id': package,
             'comparison_key': identity, 'goal': f'{title}. Expected result: {values["Expected result"]}'[:4000], 'preconditions': preconditions, 'steps': steps,
             'expected': values['Expected result'], 'checkpoints': build_checkpoints(values['Expected result']),
-        },
+            **({'execution': execution} if execution else {}),
+        }),
     }
+
+
+def import_warnings(converted: dict[str, Any]) -> dict[str, Any]:
+    """Add the pre-run checks that apply at import. Every imported case is unexplored, so that one is left out here."""
+    kinds = [kind for kind in case_warnings(converted['definition']) if kind != 'unexplored']
+    return {**converted, 'warnings': [*converted['warnings'], *(CASE_WARNINGS[kind] for kind in kinds)]}
 
 
 def plan_import(rows: list[dict[str, Any]], platform: str, package: str, project: str) -> dict[str, list[dict[str, Any]]]:
@@ -335,7 +567,7 @@ def plan_import(rows: list[dict[str, Any]], platform: str, package: str, project
         try:
             if seen[identity] > 1:
                 raise Rejected('Duplicate ID in this CSV.')
-            plan['ready'].append(convert_row(row, platform, package, project))
+            plan['ready'].append(import_warnings(convert_row(row, platform, package, project)))
         except Held as reason:
             plan['held'].append({'tc_id': identity, 'story': str(row.get('Story') or '').strip().upper(), 'mode': str(row.get('Mode') or '').strip().upper(), 'reason': str(reason)})
         except Rejected as reason:
@@ -419,6 +651,17 @@ def mark_explored(saved: dict[str, Any], run_id: str, steps: str | None = None, 
     return definition
 
 
+def explored_in(preconditions: Any) -> str | None:
+    """The run ID a saved imported case was explored in, or None while its steps still come from the spec."""
+    match = re.search(r'Steps: explored in run ([A-Za-z0-9_-]+)', str(preconditions or ''))
+    return match.group(1) if match else None
+
+
+def spec_text(value: Any) -> str:
+    """A spec field without the importer's own source note, for telling whether the author changed it."""
+    return ' '.join(str(value or '').split(SOURCE_LABEL)[0].split())
+
+
 def build_items(workspace_id: str, ready: list[dict[str, Any]], existing: dict[str, dict[str, Any]],
                 read_case: Callable[[str], dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Return authoring items plus unchanged cases.
@@ -440,6 +683,18 @@ def build_items(workspace_id: str, ready: list[dict[str, Any]], existing: dict[s
             for field in ('starting_conditions', 'sandbox', 'execution'):
                 if saved.get(field) is not None:
                     definition[field] = saved[field]
+            # A saved execution of setup blocks alone came from an earlier Setup cell: the row's Setup replaces it.
+            if entry['definition'].get('execution') and all(action.get('operation') == 'USE_BLOCK' for action in (saved.get('execution') or {}).get('actions') or []):
+                definition['execution'] = entry['definition']['execution']
+            if explored_in(saved.get('preconditions')):
+                # Steps and checkpoints confirmed on the device outlive a spec edit: keep them, carry the explored note
+                # over, and report the spec fields that changed so a person decides whether to explore again.
+                for field in ('steps', 'checkpoints'):
+                    if saved.get(field):
+                        definition[field] = saved[field]
+                definition['preconditions'] = _STEPS_NOTE.sub(_STEPS_NOTE.search(str(saved['preconditions'])).group(0), str(definition.get('preconditions') or ''))
+                # Explored steps replaced the spec's, so a steps edit shows only as a changed source with nothing else changed.
+                item['explored_kept'] = [field for field in ('title', 'preconditions', 'expected') if spec_text(entry['definition'].get(field)) != spec_text(saved.get(field))] or ['steps']
             item.update(id=summary['id'], expected_revision=saved['revision'])
         key = '|'.join([workspace_id, definition['platform'], definition['project'], entry['tc_id'], entry['source_hash'], str(item.get('id', '')), str(item.get('expected_revision', ''))])
         items.append({**item, 'request_id': str(uuid.uuid5(NAMESPACE, key))})
@@ -458,3 +713,56 @@ def batches(items: list[dict[str, Any]], max_items: int = 100, max_chars: int = 
         groups[-1].append(item)
         size += length
     return groups
+
+
+# Pre-run checks for a saved case: problems that end a run Inconclusive however well the app behaves. Each finding
+# names its kind, so a batch can group cases that one fix covers.
+_TYPE_STEP = re.compile(r'\b(type|paste|enter|fill in)\b', re.I)
+_COUNT_TEXT = re.compile(r'\b\d+\s+(characters?|chars?|letters?|spaces?|words?)\b', re.I)
+_OTHER_APP = re.compile(r'\b(photo library|gallery|from photos|camera roll|file picker|pick a photo|upload a photo|photo path|browser|share sheet)\b', re.I)
+CASE_WARNINGS = {
+    'bundled_checkpoint': 'One checkpoint holds a whole numbered list, so it can only be judged on the final screen. Re-import the cases.csv so each item gets its own checkpoint.',
+    'no_text_to_type': 'A step asks to type or paste text the case does not give. Put the exact text in the step or the test data.',
+    'counted_text': 'A step asks for text of a given length; give the exact text in the test data.',
+    'unexplored': 'Its own steps come from the spec and were never walked on the device, so Scout\'s AI has to find them. Explore it once and save the path.',
+    'other_app': 'A step opens another app (photo picker, browser), which the app boundary stops. Prepare its data and declare the app in execution.external_flows.',
+}
+
+
+def case_warnings(case: dict[str, Any]) -> list[str]:
+    """Kinds from CASE_WARNINGS that apply to a saved or imported case definition."""
+    found = []
+    for item in case.get('checkpoints') or []:
+        if item.get('method') == 'classification' and len(numbered_items(str(item.get('expected') or ''))) > 1:
+            found.append('bundled_checkpoint')
+            break
+    execution = case.get('execution') or {}
+    # Setup (a setup block or copied setup_* steps) does not walk the case's own steps.
+    own_actions = [a for a in execution.get('actions') or [] if a.get('operation') != 'USE_BLOCK' and not str(a.get('id', '')).startswith('setup')]
+    preconditions = str(case.get('preconditions') or '')
+    if SPEC_STEPS in preconditions and not own_actions:
+        found.append('unexplored')
+    if own_actions:
+        # A saved path already types its own text and handles any other app.
+        return found
+    steps = str(case.get('steps') or '')
+    own_steps = steps.split('Then run the case:')[-1]
+    has_test_data = bool(re.search(r'\bTest data:\s*\S', preconditions))
+    for step in own_steps.split('\n'):
+        if _TYPE_STEP.search(step) and not _QUOTED.search(step) and not has_test_data:
+            found.append('no_text_to_type')
+            break
+    if _COUNT_TEXT.search(own_steps) and _TYPE_STEP.search(own_steps):
+        found.append('counted_text')
+    if _OTHER_APP.search(own_steps) and not execution.get('external_flows'):
+        found.append('other_app')
+    return found
+
+
+def group_case_warnings(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """case_warnings for many cases, grouped by kind so one fix covers each group."""
+    groups: dict[str, list[str]] = {}
+    for case in cases:
+        for kind in case_warnings(case):
+            groups.setdefault(kind, []).append(str(case.get('title') or case.get('id') or ''))
+    return [{'warning': kind, 'why': CASE_WARNINGS[kind], 'cases': len(titles), 'titles': titles} for kind, titles in groups.items()]

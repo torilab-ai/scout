@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "name": "create_faces",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Types the description and taps Create her face, then waits up to about 2 minutes for the faces (usually about 40 s) and taps Face 1. Descriptions used for CA-5567: Anime \"Long silver hair, big blue eyes, school cardigan\", Realistic \"Shoulder-length brown hair, warm smile, casual knit top\", Chibi \"Pink twin tails, big round eyes, cozy hoodie\", Animal \"Fluffy white cat with big blue eyes\", 3D Game \"Short red hair, green eyes, armored jacket\". From the CA-5567 setup generator.",
+  "starts_from": "Step 2 of 3 (Look) with a style picked and the description empty (create_step2).",
+  "ends_on": "The 4 finished face previews of {{name}} (\"Is this the {{name}} you imagined?\", AI preview), Face 1 selected.",
+  "ends_on_text": "AI preview",
+  "after": "create_step2",
+  "params": [
+    {
+      "name": "name",
+      "description": "Avatar name typed in Step 1; pass the same name to every block in the chain.",
+      "default": "Mio",
+      "choices": []
+    },
+    {
+      "name": "description",
+      "description": "Look description typed in Step 2 (see the block description for the ones CA-5567 used).",
+      "default": "Shoulder-length brown hair, warm smile, casual knit top",
+      "choices": []
+    }
+  ],
+  "controls": [],
+  "screen_names": [
+    "face previews",
+    "faces screen"
+  ],
+  "actions": [
+    {
+      "id": "type_description",
+      "operation": "TYPE_TEXT",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "class_name": "android.widget.EditText"
+      },
+      "text": "{{description}}"
+    },
+    {
+      "id": "create_face",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Create her face"
+      },
+      "appear_ms": 5000,
+      "wait_text": "Is this the {{name}} you imagined?",
+      "timeout_ms": 15000
+    },
+    {
+      "id": "pick_face_1",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Face 1 of 4"
+      },
+      "optional": true,
+      "timeout_ms": 30000
+    },
+    {
+      "id": "pick_face_2",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Face 1 of 4"
+      },
+      "optional": true,
+      "timeout_ms": 30000
+    },
+    {
+      "id": "pick_face_3",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Face 1 of 4"
+      },
+      "optional": true,
+      "timeout_ms": 30000
+    },
+    {
+      "id": "faces_ready",
+      "operation": "REQUIRE",
+      "package": "com.torilab.twomi.uat",
+      "require_text": "AI preview",
+      "reason": "The face previews did not finish within 2 minutes.",
+      "timeout_ms": 30000
+    }
+  ],
+  "revision": 3,
+  "fingerprint": "91922feeb07cec131d1f9e6824e9bc0f76809e41e70d879925605e7621ebb98e",
+  "saved_at": "2026-12-16T05:14:16+00:00"
+}

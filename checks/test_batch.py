@@ -76,3 +76,22 @@ class SavePathTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LargeBatchFreezeTest(unittest.TestCase):
+    """A batch larger than the dashboard's 100-case freeze limit is frozen in parts, in order (synthetic client)."""
+
+    def test_freeze_in_parts(self):
+        from scout_mobile import library_sessions
+        calls = []
+
+        class Client:
+            def request(self, path, body=None):
+                calls.append(len(body['cases']))
+                return {'cases': [{'id': item['id']} for item in body['cases']]}
+
+        selected = [{'id': f'c{index}', 'revision': 1} for index in range(230)]
+        frozen = library_sessions.freeze_cases(Client(), 'ws', selected)
+        self.assertEqual(calls, [100, 100, 30])
+        self.assertEqual([case['id'] for case in frozen], [item['id'] for item in selected])
+        self.assertGreaterEqual(library_sessions.MAX_BATCH_CASES, 230)

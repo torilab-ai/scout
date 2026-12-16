@@ -64,6 +64,12 @@ Use the actual path to this checkout in place of the example path. If Claude can
 
 An actor is a kind of account, such as Creator (has an avatar and tickets) or Guest (signed out). The shared list is
 `data-profiles/actors.json`. The usernames each tester approves stay in `data-profiles/accounts.local.json`, ignored by Git.
+Replies that name accounts (`find_accounts`, `check_before_run`'s `account_emails`, and the batch's `plan`,
+`ticket_balances` and `top_up`) show each account's login email next to its username, read live from the UAT database,
+so a tester tops up or signs in the right account. The email stays in the reply: run sessions, cases, the dashboard,
+evidence and reports keep usernames only.
+Its `default_actor` (Creator for Twomi) is used for cases whose preconditions name no account, as QC tables often do ("The
+user is on step 2 Look"); a batch's own `default_actor` overrides it, and the plan says "uses the default actor" for each.
 
 | Tool | Purpose |
 | --- | --- |
@@ -116,9 +122,16 @@ itself (see **Tickets** below). `run_test_suite` takes the `ticket_limit` you pa
 | Result not saved to the dashboard | Continues, and tries to save it again at the end. |
 | Device not left clean after a case | Ends the batch, because later results could not be trusted. |
 
+- **Readiness:** the dry run's `readiness` (also in `check_before_run`) lists what a new ticket lacks before its first
+  batch, and never blocks it: `no_start_point` (cases with no setup block or saved path, grouped by module, so one walk
+  and one block cover each group), `default_account` (cases that name no known account kind; `names_account` flags the
+  ones that name a kind no actor covers) and `unlisted_paid_control` (taps on a control that looks paid but is not in
+  `data-profiles/apps.json`, so no ticket is counted for it).
 - **Second try:** unclear results and execution errors run once more at the end. Failed and Blocked cases do not, and neither
   does a case that may have spent tickets.
-- **Tickets:** a case's cost comes from "Spends about N tickets" in its preconditions. In `run_suite_by_actor`, `ticket_limit`
+- **Tickets:** a case's cost is the largest of "Spends about N tickets" in its preconditions, a cost its expected result
+  states ("1 ticket is taken once"), and its own steps that tap a spending control from `data-profiles/apps.json` ("Tap
+  Bring to life", one ticket each unless the label names more). QC tables usually state no cost, so the last one counts. In `run_suite_by_actor`, `ticket_limit`
   defaults to `tickets_needed`, the total of those costs. Before starting, it reads each paying account's balance in the UAT
   database and lists them in `ticket_balances`. If any balance is short or can't be read, the batch does not start:
   `stopped_for` is `tickets` and `top_up` names the account and how many tickets to add. Top up, then start again. Cases that
@@ -128,6 +141,11 @@ itself (see **Tickets** below). `run_test_suite` takes the `ticket_limit` you pa
 - **Phone:** the dry run's `phone` lists read-only warnings that would stop a long batch part way: the phone not ready
   over USB, the screen off, Developer options > Stay awake off, or a low battery that is not charging. A case cut off by
   the phone disconnecting is run once more after it is back, unless it may have spent tickets (then the report says why).
+- **Case warnings:** the dry run's `case_warnings` groups case problems that end runs Inconclusive however the app
+  behaves: `bundled_checkpoint` (one checkpoint holds a numbered list), `unexplored` (the case's own steps were never
+  walked on the device), `no_text_to_type` and `counted_text` (a step to type text the case does not give), and
+  `other_app` (a step opens the photo picker or another app). They warn and never leave a case out. The importer splits a
+  numbered expected result into one checkpoint per item and reports the same warnings, except `unexplored`.
 - **Report:** the finished session has `report`, with every case passed, failed, or could not run, grouped by reason. The
   reason is also noted on cases that have never run.
 - **Interrupted:** after a bridge restart, use `resume_session_id` with `run_suite_by_actor` to run only the cases not reached.
@@ -182,8 +200,8 @@ app without clearing login or data. Consent defaults false and requires explicit
 human authorization. A regression reserves its platform's runner between cases.
 
 Suites are identified by workspace + project + suite + platform, not a separate
-suite ID. Optional `case_ids` chooses a subset in the supplied order, up to 100
-unique cases. Otherwise cases run in title/ID order; review dependencies first.
+suite ID. Optional `case_ids` chooses a subset in the supplied order, up to 500
+unique cases (a whole QC ticket file can pass 100; Scout freezes them 100 at a time). Otherwise cases run in title/ID order; review dependencies first.
 Each suite run covers one platform. A non-passing outcome, runner/cleanup error,
 requested stop, or result-sync failure skips remaining cases. Evidence upload
 failures are reported separately and can be retried using `sync_run_result`.
@@ -918,6 +936,33 @@ and `mark_generated_case_explored` refuses them until an `account_username`, `ac
 spec, so `steps_verified` is always false. Until a case is explored, its Failed and
 Inconclusive runs carry a review note in `notes`.
 
+**QC team files.** The same tool reads a QC team test case file as it is: the `tc_<feature>_<date>.md` that the
+`rbt_manual_testing` skill writes, with one table headed `# | Test Case | Pre-condition | Steps | Expected | Test Data |
+Priority`. Pass it in whatever form the tester has: the `.md` or a `.csv` export of the same columns as `csv_path` (or
+`csv_text`), or a Google Sheets link as `sheet_url`. A sheet is read through Google's CSV export of the tab the link points
+at, so it must be shared as "Anyone with the link: Viewer"; otherwise download it as CSV. In a CSV or sheet, title rows may
+come before the header, and a row whose first cell is `Module: X` sets the module. Pass `ticket` (`CA-5567`) when no
+`Jira:` line or `tc_ca5567…` name gives it. The ticket comes from the file's `Jira:` line, or else from its
+name (`tc_ca5567_…`). IDs become `TC-<ticket>-<ID>` (`TC-5567-STY-01`), so a later re-import updates the same case.
+Module rows become the Trace, Test Data joins the preconditions as `Test data:`, and Critical, High, Medium and Low
+become P0, P1, P2 and P2. The table has no Mode column, so every row is LIVE except rows whose title, module or steps
+are about tracking or the CMS, which are held with the reason. Their numbered Expected, one item per step, gives one
+checkpoint per step.
+
+**Setup column and screen names.** A `cases.csv` may add an optional `Setup` column: the setup block a case starts from,
+written as `block | param=value | ...` (see the app's `MAP.md`). The importer adds one `USE_BLOCK` step for each block
+in that block's `after` chain, giving each param to the block that declares it, and the Steps then start on the block's
+end screen. An unknown block, unknown param or missing required param rejects the row and lists the saved blocks.
+When a row has no Setup cell (every QC table row) and the app has blocks, the importer picks one: the deepest block
+whose `screen_names` appear in the preconditions or module name. A param with `choices` takes the one choice the text
+names, and a free-text param takes a stated value (`Description: …`). A block whose required param the text cannot
+fill falls back to its parent. Names that point to screens on separate paths pick nothing. Each case's warnings say
+which block was picked, or why none was. A row without a Setup cell hashes as before, so older CSVs do not look changed.
+
+**Re-importing explored cases.** A case already marked explored keeps its steps, checkpoints and path when its row
+changes. Its result lists the spec fields that changed under `explored_kept`, so a person decides whether to explore
+it again.
+
 Saved paths replay on Android and iOS. iOS replays `TAP`, `LONG_PRESS`, `BACK` (the screen's single Back button), `SWIPE`, `OBSERVE`,
 `TYPE_TEXT`, `CLEAR_TEXT` and `REQUIRE` through XCUITest, matching controls by accessibility identifier (resource ID) or
 label; lifecycle hooks, app restart and background, bursts, drags, purchase entries, external flows, and temporal or
@@ -955,6 +1000,9 @@ A block is `{name, platform, package, after, starts_from, ends_on, ends_on_text,
   must run just before it, or is empty when the block starts on its own. Saving refuses a missing `after` block or a
   loop. Blocks chain: a case lists them in order, each after its `after`. Write each block for one stage of a flow, so
   cases that stop at different stages share the earlier blocks.
+- `controls` (the control labels seen on the `ends_on` screen) and `screen_names` (what test cases call that screen,
+  such as "step 2 Look") are optional and descriptive: runs never read them. `generate-test-cases` reads `controls` in
+  `MAP.md` to name real controls in its steps, and the importer uses `screen_names` to pick a case's setup block.
 - Every save rewrites `MAP.md` next to the app's blocks, a tree of the blocks by `after` with their params, ends and
   checked text. It is generated, so it never drifts from the blocks; a check fails if it is edited by hand or stale.
 

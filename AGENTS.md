@@ -82,9 +82,10 @@ mobile testing workflow for this repository.
   `serial`, a concise goal, and a bounded `max_steps`, ground steps in observed
   controls, and inspect `get_run_result` and `get_run_screenshot` before turning the
   discovered path into a reusable test.
-- Convert `generate-test-cases` output (`cases.csv`) only with
-  `import_generated_test_cases`, dry run first, and never map it by hand. Report
-  its held, rejected and `setup_required` rows. Then run the whole suite as a batch (below): a first
+- Convert `generate-test-cases` output (`cases.csv`) and QC team test case lists (their `tc_*.md`, the same table as a
+  `.csv`, or a Google Sheets link as `sheet_url`) only with `import_generated_test_cases`, dry run first, and never
+  map them by hand. Report
+  their held, rejected and `setup_required` rows. Then run the whole suite as a batch (below): a first
   passing run saves the case's path by itself. Explore by hand only the cases the batch could not
   finish: turn the confirmed path into a typed execution with `draft_typed_path`, then record it with
   `mark_generated_case_explored`, including starting conditions and `control_state` or
@@ -178,6 +179,9 @@ mobile testing workflow for this repository.
   use a second), never a password in chat. With the database set, Scout picks a fitting account at run time and reads
   that account's email from the database, keeping it for that run only. A username the user pins with
   `set_actor_accounts`, or names for the run, always wins over the automatic pick.
+- When you name an account to the user (picks, `top_up`, `fixes`, `logins_missing`, search results), give its username
+  and its login email, from `email` / `account_emails` in the tool reply, so they act on the right account. Never write
+  the email into cases, reports, review notes or the dashboard.
 - `check_before_run` and `run_suite_by_actor` (dry run) report the automatic picks under `auto_picked`; show them with
   `fixes` before a real run so the user can pin a different account where they want one. Only a per-actor login in
   `.env` or the shared password counts as a saved login; `logins_missing` lists actors with neither.

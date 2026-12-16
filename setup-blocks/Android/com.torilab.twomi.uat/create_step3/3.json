@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "name": "create_step3",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Confirms the face (\"Yes, that's {{name}}\") and goes to Step 3. From the CA-5567 setup generator.",
+  "starts_from": "The finished face previews of {{name}} with Face 1 selected (create_faces).",
+  "ends_on": "Step 3 of 3 (Relationship) for {{name}}, Face 1 picked.",
+  "ends_on_text": "Step 3 of 3",
+  "after": "create_faces",
+  "params": [
+    {
+      "name": "name",
+      "description": "Avatar name typed in Step 1; pass the same name to every block in the chain.",
+      "default": "Mio",
+      "choices": []
+    }
+  ],
+  "controls": [],
+  "screen_names": [
+    "step 3",
+    "step 3 Relationship",
+    "Step 3 of 3",
+    "is on Relationship"
+  ],
+  "actions": [
+    {
+      "id": "confirm_face",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Yes, that's {{name}}"
+      },
+      "appear_ms": 10000,
+      "wait_text": "Step 3 of 3",
+      "timeout_ms": 15000
+    }
+  ],
+  "revision": 3,
+  "fingerprint": "89f36f56c016150863b1ebcf2096f0c956f350b9e4b1faa0fdcb0d16972e9432",
+  "saved_at": "2026-12-16T05:14:40+00:00"
+}

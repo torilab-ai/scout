@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "name": "create_tell_more",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Picks Friend, taps Next and waits up to 30 s for Twomi to write the story. From the CA-5567 setup generator.",
+  "starts_from": "Step 3 of 3 (Relationship) (create_step3).",
+  "ends_on": "\"Almost there. Make <avatar> yours\" (Tell her more) with Friend picked and the story written by Twomi.",
+  "ends_on_text": "Written by Twomi",
+  "after": "create_step3",
+  "params": [],
+  "controls": [],
+  "screen_names": [
+    "Tell her more",
+    "Tell him more",
+    "Tell them more",
+    "story card"
+  ],
+  "actions": [
+    {
+      "id": "pick_friend",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Friend"
+      },
+      "appear_ms": 5000
+    },
+    {
+      "id": "next_to_tell",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Next"
+      },
+      "appear_ms": 5000,
+      "wait_text": "Almost there",
+      "timeout_ms": 15000
+    },
+    {
+      "id": "story_written",
+      "operation": "REQUIRE",
+      "package": "com.torilab.twomi.uat",
+      "require_text": "Written by Twomi",
+      "reason": "Twomi's story did not finish.",
+      "timeout_ms": 30000
+    }
+  ],
+  "revision": 3,
+  "fingerprint": "f0100c7133b648eb3ef94b55fa9c7d7a21ea8bef990fc5d13211aa28300e9130",
+  "saved_at": "2026-12-16T05:14:40+00:00"
+}

@@ -632,7 +632,17 @@ class AndroidDevice:
     def terminate(self, package: str) -> None:
         self.command('shell', 'am', 'force-stop', package)
 
+    def keyboard_shown(self) -> bool | None:
+        """Whether the on-screen keyboard is up, from `dumpsys input_method` (mInputShown); None when it cannot be read."""
+        try:out=self.command('shell','dumpsys','input_method',timeout=5,check=False).stdout.decode('utf-8','replace')
+        except (DeviceError,OSError,subprocess.SubprocessError):return None
+        found=re.search(r'\bmInputShown=(true|false)\b',out)
+        return None if found is None else found.group(1)=='true'
+
     def hide_keyboard(self, field: Element | None = None) -> None:
+        # Back closes the keyboard only while it is up; otherwise the app gets it, and a form screen answers with
+        # its leave dialog (Twomi's create flow: "Discard Changes"). Unknown state keeps the old Back.
+        if self.keyboard_shown() is False:return
         self.back()
 
     def back(self) -> None:
