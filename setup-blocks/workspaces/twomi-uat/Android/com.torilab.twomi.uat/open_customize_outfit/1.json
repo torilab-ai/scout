@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "name": "open_customize_outfit",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps the OUTFIT tab on Customize. View only: Add outfit / REGENERATE spend 2 tickets each.",
+  "starts_from": "the end of open_customize",
+  "ends_on": "Customize > OUTFIT tab (REGENERATE, Add outfit, IN USE outfit).",
+  "ends_on_text": "Add outfit",
+  "after": "open_customize",
+  "params": [],
+  "controls": [],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "step_92",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "OUTFIT"
+      },
+      "appear_ms": 8000,
+      "wait_text": "Customize",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "dd55454f9e59f3c8e2ce48abb8c5fd66d41d00a674b9accad1f409570d078f62",
+  "saved_at": "2026-12-16T14:50:42+00:00"
+}

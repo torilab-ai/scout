@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "name": "open_settings_notification",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps Notification. View only: every row is a switch.",
+  "starts_from": "User Settings at the top (open_settings).",
+  "ends_on": "Notification settings (Allow notifications and per-type switches).",
+  "ends_on_text": "Turn everything off or on at once",
+  "after": "open_settings",
+  "params": [],
+  "controls": [
+    "Back",
+    "Allow notifications",
+    "Likes & Comments",
+    "New followers",
+    "People you follow",
+    "Daily message",
+    "Top conversation",
+    "Trending account",
+    "Suggested account"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_notification",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Notification"
+      },
+      "wait_text": "Turn everything off or on at once",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "39f68690bf8ea8253c970de10447a6b07d4a3a476ef77040e4b35c091828467b",
+  "saved_at": "2026-12-16T14:53:29+00:00"
+}

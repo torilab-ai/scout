@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "name": "open_comments",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps Comments on the video's side rail. Which video is current varies. View only: never send a comment. Close comments returns to the feed.",
+  "starts_from": "Home, Short videos (open_home).",
+  "ends_on": "The comments sheet of the current feed video (\"n comments\", emoji row, Write a comment, Send).",
+  "ends_on_text": "comments",
+  "after": "open_home",
+  "params": [],
+  "controls": [
+    "Close comments",
+    "Write a comment",
+    "Send"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_comments",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Comments"
+      },
+      "wait_text": "comments",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "a888dc7628bc328a49de99d2572f665730115bb4fae7baab3d0ca74d67a29d67",
+  "saved_at": "2026-12-16T14:53:29+00:00"
+}

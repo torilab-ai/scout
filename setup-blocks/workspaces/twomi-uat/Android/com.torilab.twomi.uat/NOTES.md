@@ -43,3 +43,36 @@ from the app.
 - "Bring Mio to life · 1 ticket" spends a ticket and takes about 3 minutes; tap it only when a case requires it.
 - No test photo is on the shared phone: upload cases cannot run until one is prepared.
 - A maintenance screen appeared once (2026-12-16); wait and relaunch.
+
+## Screen map (1.22.0, 2026-12-16)
+Mapped on hilarious_dog (S22). Tab blocks start from any screen with the bottom tabs; the tab you are on is missing
+from the tree, so their tab tap is optional. A driver session replays at most 10 setup blocks: split long smoke runs.
+- Home: `open_home` ("Short videos"; taps Short videos if Home was left on its Live TV show tab). Sub-screens:
+  `open_home_search` ("See all"), `open_home_live_tv` ("Hot now"), `open_comments` ("comments"; current feed video
+  varies), `open_shop` (Ticket Balance chip, matched by prefix "Ticket Balance"; ends "Tickets never expire").
+  A "Swipe up for more avatars" tip can cover the feed after launch; the driver refuses taps under it until a swipe up.
+  The Christmas event banner (Dec 14-25, "Open the Chirstmas event") and creator profiles are content: no blocks.
+- Buddies: `open_buddies` ("Discover more buddies"). The tab keeps its scroll position, so "My buddies" may be off
+  screen. Buddy package cards (Explore Reimi Osawa) carry content names; no block.
+- Create: `open_create_tab` ("Your drafts"; full screen, no bottom tabs, opens on Live TV Show). `open_tv_show_setup`
+  ("Pick a topic"; blank for ~1-2 s; Write script costs 4 tickets). `open_create_generate_video` ("Generate with
+  prompt"; Close leaves Create entirely), `open_create_template` ("SELECT TEMPLATE"). Upload Video asks camera and
+  microphone permission (system dialogs, other package) and opens the recorder: no block.
+- Inbox: `open_inbox` ("Conversations"; taps Conversations if left on Activity), `open_notifications` (Activity,
+  "Mark all read"), `open_chat` (param avatar, default Sora; "Ask anything"). The chat shows "We're connecting you to
+  <avatar>" ~5 s first, Microphone shows checked, system Back does not leave (tap Back), and every open made Sora
+  send a new "Welcome back" greeting. Row names repeat (3 x Mio on hilarious_dog): pass a unique one.
+- Account: `open_account` ("Following"). `open_account_switcher` (username, needs account_username),
+  `open_manage_accounts` ("Created"; Back returns to Account), `open_bio_editor` ("/200"; only while the bio is empty),
+  `open_verification_badge` (More options > Verification Badge; plan sheet opens by itself). Video/Shows/Favourites/
+  Liked/Exclusive content switch inline (no blocks). Follower/Following open on labels "0" (ambiguous; no block).
+  See plans is refused by Scout's purchase guard when allow_purchase=false.
+- Settings: `open_settings` (More options > User Settings, "USER INFORMATION"), then `open_settings_password`
+  ("Change Password"), `open_settings_personal_info` ("Used for age verification"), `open_settings_language`
+  ("Languages" sheet), `open_settings_notification` ("Turn everything off or on at once"). Subscriptions (My plans),
+  Tickets (TICKET HISTORY) and Creator Earnings are below the fold: a full-screen swipe cannot be recorded in a block,
+  so no block. Privacy Policy, Terms of Use and Creator Earnings open the Brave browser (twomi.zendesk.com,
+  uat-api-payout.twomi.ai). On the My plans sheet "Close sheet" did nothing; the Close button
+  (`buddy_control_close`) works.
+- Customize (from `open_customize`): `open_customize_info` ("Relationship to you"), `open_customize_outfit`
+  ("Add outfit"), `open_customize_voice` ("Add voice"). Its More options holds only Delete Avatar.

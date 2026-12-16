@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "name": "open_customize_voice",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps the VOICE tab on Customize. View only.",
+  "starts_from": "the end of open_customize",
+  "ends_on": "Customize > VOICE tab (Add voice, Warm / Cheerful / Cool, Play voice sample, Save).",
+  "ends_on_text": "Add voice",
+  "after": "open_customize",
+  "params": [],
+  "controls": [],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "step_96",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "VOICE"
+      },
+      "appear_ms": 8000,
+      "wait_text": "Customize",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "f4cf688b2345f01cebcd18cec434df000eecd664d073c5c5f1ed8bfc17857675",
+  "saved_at": "2026-12-16T14:51:01+00:00"
+}

@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "name": "open_shop",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps the Ticket Balance chip at the top of Home (its label carries the balance, so it is matched by prefix). View only: buying tickets is a purchase.",
+  "starts_from": "Home, Short videos (open_home).",
+  "ends_on": "Shop (Ticket Balance, ticket benefits, Google Play options, Terms of Service).",
+  "ends_on_text": "Tickets never expire",
+  "after": "open_home",
+  "params": [],
+  "controls": [
+    "Back",
+    "Terms of Service"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_balance",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text_starts_with": "Ticket Balance"
+      },
+      "wait_text": "Tickets never expire",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "13758e006fefd6aa493083eff1c83358de1a941dba026232f25cb425b4331f3d",
+  "saved_at": "2026-12-16T14:53:28+00:00"
+}

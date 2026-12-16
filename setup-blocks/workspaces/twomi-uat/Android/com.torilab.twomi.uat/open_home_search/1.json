@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "name": "open_home_search",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps Search at the top of Home. The banner and show titles are content.",
+  "starts_from": "Home, Short videos (open_home).",
+  "ends_on": "Search / discover (Search field, event banner, Shows with See all, Videos grid).",
+  "ends_on_text": "See all",
+  "after": "open_home",
+  "params": [],
+  "controls": [
+    "Back",
+    "Search",
+    "See all"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_search",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Search"
+      },
+      "wait_text": "See all",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "7ede7d1af8769466b056e53aeb931b27785420262e2d5ba1aead1649a00a4b1e",
+  "saved_at": "2026-12-16T14:53:28+00:00"
+}

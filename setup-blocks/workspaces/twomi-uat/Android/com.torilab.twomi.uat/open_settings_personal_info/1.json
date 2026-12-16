@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "name": "open_settings_personal_info",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps Personal information.",
+  "starts_from": "User Settings at the top (open_settings).",
+  "ends_on": "Personal information (Login email, Birthday; read only).",
+  "ends_on_text": "Used for age verification",
+  "after": "open_settings",
+  "params": [],
+  "controls": [
+    "Back"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_personal",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Personal information"
+      },
+      "wait_text": "Used for age verification",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "e88e9cbeff6604dd3821ebb85589a0492f0c46f2af6454ce2f4989f15b295380",
+  "saved_at": "2026-12-16T14:53:29+00:00"
+}

@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "name": "open_home_live_tv",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps the Live TV show tab at the top of Home. View only.",
+  "starts_from": "Home, Short videos (open_home).",
+  "ends_on": "Home > Live TV show tab (TOP 5 Hot live right now, Hot now / Last week, recordings).",
+  "ends_on_text": "Hot now",
+  "after": "open_home",
+  "params": [],
+  "controls": [
+    "Last week",
+    "See last week's top",
+    "Short videos",
+    "Search"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_live_tv",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Live TV show"
+      },
+      "wait_text": "Hot now",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "a7af20c2f2f7651e17f66f7c99865e2850122c4407703cf1b46103371d027e02",
+  "saved_at": "2026-12-16T14:53:29+00:00"
+}

@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "name": "open_buddies",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps the Buddies tab unless it is already open (then the Buddies tab is missing from the tree). The tab keeps its scroll position between visits, so the \"My buddies\" title may be off screen; the block ends on \"Discover more buddies\", visible at either position (on hilarious_dog, no buddies yet). Buddy package cards (Explore Reimi Osawa, Explore Nico) are content, not stable labels.",
+  "starts_from": "Signed in, any screen with the bottom tabs (Buddies included).",
+  "ends_on": "Buddies tab (\"My buddies\": WHY TWOMI BUDDY carousel, Find your first buddy, Discover more buddies with Explore <buddy> cards). The page keeps its scroll position, so it may open scrolled down to Discover more buddies.",
+  "ends_on_text": "Discover more buddies",
+  "after": "",
+  "params": [],
+  "controls": [
+    "Next highlight",
+    "Find your first buddy",
+    "Explore Reimi Osawa",
+    "Home",
+    "Create",
+    "Inbox",
+    "Account"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_buddies",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Buddies"
+      },
+      "optional": true,
+      "timeout_ms": 3000,
+      "wait_text": "Discover more buddies"
+    },
+    {
+      "id": "on_buddies",
+      "operation": "REQUIRE",
+      "package": "com.torilab.twomi.uat",
+      "require_text": "Discover more buddies",
+      "reason": "Buddies did not open.",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 2,
+  "fingerprint": "c3dcd79a3c70a08710be4b9159136ee09fe4ec53a9db8489421c3254caa07e0e",
+  "saved_at": "2026-12-16T14:52:39+00:00"
+}

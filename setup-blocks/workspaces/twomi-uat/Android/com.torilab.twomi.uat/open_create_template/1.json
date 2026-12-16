@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "name": "open_create_template",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps Copy a template. Template names (Michael Jackson, Winter Magic, A) are content. View only.",
+  "starts_from": "Create > Generate Video (open_create_generate_video).",
+  "ends_on": "Generate Video > Copy a template (SELECT TEMPLATE list, Upload your video, NOTE (OPTIONAL), Next).",
+  "ends_on_text": "SELECT TEMPLATE",
+  "after": "open_create_generate_video",
+  "params": [],
+  "controls": [
+    "Generate with prompt",
+    "Upload your video",
+    "Next",
+    "Sound on"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_template",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Copy a template"
+      },
+      "wait_text": "SELECT TEMPLATE",
+      "timeout_ms": 8000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "43029313594f9377f5599beef1ef049bd4c58e72c08fc72958a061a7073ccd0c",
+  "saved_at": "2026-12-16T14:53:28+00:00"
+}

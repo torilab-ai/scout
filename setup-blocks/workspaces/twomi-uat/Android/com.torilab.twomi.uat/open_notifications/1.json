@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "name": "open_notifications",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps the Activity tab of Inbox. View only: do not tap Mark all read.",
+  "starts_from": "Inbox, Conversations (open_inbox).",
+  "ends_on": "Inbox > Activity (notifications: avatar ready / not ready, messages, Most talked-with accounts; Mark all read).",
+  "ends_on_text": "Mark all read",
+  "after": "open_inbox",
+  "params": [],
+  "controls": [
+    "Mark all read",
+    "Conversations"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_activity",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Activity"
+      },
+      "wait_text": "Mark all read",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "b75c49d92c7756be58c67e31594540ab3d3cebfbf2c201da7f3413f0a9a36ac8",
+  "saved_at": "2026-12-16T14:53:29+00:00"
+}
