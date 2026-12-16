@@ -27,7 +27,8 @@ from threading import Lock, RLock
 from typing import Any, Callable
 
 from .agent import Agent, RunConfig
-from .checkpoints import CONTROL_STATES, STATES_TEXT, control_state
+from .checkpoints import CONTROL_STATES, MAX_ELEMENTS, STATES_TEXT, control_state, evaluate as evaluate_checkpoints
+from .model import ModelError
 from .config import ROOT, getenv, named_account
 from .device import INPUT_LIMIT, TOUCH_MARGIN, DeviceError, Element, Screen, TargetCovered, clear_press_point, point_element, scroll_areas, text_rects
 from .execution_runtime import ExecutionBlocked, check_text_entry
@@ -75,6 +76,7 @@ DURATION_UNITS = {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}
 TEMPLATE_FIELDS = frozenset({'seconds', 'minutes', 'hours', 'days', 'yyyy', 'MM', 'dd'})
 CHECK_ID = re.compile(r'^[A-Za-z0-9_-]{1,40}$')
 MAX_CHECKS = 12
+CLASSIFY_POLL_MS = 2000
 MAX_COVERED = 6  # saved cases one session can record results for
 MAX_BATCH = 20
 BATCH_OPS = frozenset({'tap', 'long_press', 'type', 'clear', 'swipe', 'back', 'wait', 'check', 'snapshot', 'find'})
@@ -888,7 +890,9 @@ class DriverSession(WebSessionMixin):
     def check(self, check_id: str, method: str, expected: str = '', state: str | None = None, required: bool = True,
               context_text: str = '', timeout_ms: int = 0, poll_ms: int = 250, near_text: str = '', since: str = '',
               rules: list[dict[str, Any]] | None = None, tolerance_s: int = 2, case_id: str = '') -> dict[str, Any]:
-        """Scout judges one condition on a fresh screen and records it as a checkpoint verdict. No model is used.
+        """Scout judges one condition on a fresh screen and records it as a checkpoint verdict. Exact checks use no model;
+        a saved case's classification checkpoint (a described expectation) is judged by Scout's checkpoint model on
+        that screen alone. The host still chooses every action.
 
         text_present / text_absent: case-insensitive substring of the screen text (control labels are not screen text).
         text_matches: a case-insensitive regular expression searched in the screen text.
@@ -904,6 +908,8 @@ class DriverSession(WebSessionMixin):
         if case_id:
             case, checkpoint = self._covered_checkpoint(case_id, check_id, method, expected, state, context_text, near_text, since, rules)
             method, expected, state, required = checkpoint['method'], checkpoint['expected'], checkpoint.get('state'), checkpoint['required']
+        if checkpoint is not None and method == 'classification':
+            return self._classify_check(case_id, case, checkpoint, context_text, timeout_ms, poll_ms)
         spec = self._check_spec(check_id, method, expected, state, required, context_text, near_text, since, rules, tolerance_s)
         if not 0 <= timeout_ms <= 30000 or not 50 <= poll_ms <= 5000:
             raise DriverError('INVALID_ARGS', 'timeout_ms must be 0–30000 and poll_ms 50–5000.', retry='never')
@@ -949,6 +955,47 @@ class DriverSession(WebSessionMixin):
         if labels is not None:reply['accepted_labels'] = labels
         return reply
 
+    def _classify_check(self, case_id: str, case: dict[str, Any], checkpoint: dict[str, Any], context_text: str,
+                        timeout_ms: int, poll_ms: int) -> dict[str, Any]:
+        """Judge a saved case's described checkpoint on the current screen with Scout's checkpoint model. Only this one
+        screen is evidence, and both scopes are judged on it: the host calls the check where the expectation should hold.
+        A low-confidence or unsupported answer is not_observable, as in unattended runs."""
+        if not 0 <= timeout_ms <= 30000 or not 50 <= poll_ms <= 5000:
+            raise DriverError('INVALID_ARGS', 'timeout_ms must be 0–30000 and poll_ms 50–5000.', retry='never')
+        poll_ms = max(poll_ms, CLASSIFY_POLL_MS)  # each poll is a model call
+        goal = self.agent.redact(str(case.get('goal') or case.get('title') or ''))
+        deadline = time.monotonic() + timeout_ms / 1000
+        polls = 0
+        while True:
+            screen, foreground = self._fresh()
+            now = self._device_time()
+            polls += 1
+            text = self.agent.redact(screen.text)
+            if not self._in_app(foreground, screen):
+                verdict, reason, observed, result = 'not_observable', 'The target app was not in front, so the check could not be judged.', text, {}
+            elif context_text and context_text.casefold() not in text.casefold():
+                verdict, reason, observed, result = 'not_observable', f'The context text {context_text!r} was not on screen, so this is not the screen the check is about.', text, {}
+            else:
+                step = len(self.agent.history)
+                observation = {'step': step, 'text': text[:8000], 'elements': self.agent.public_screen(screen)['elements'][:MAX_ELEMENTS]}
+                try:
+                    result = evaluate_checkpoints([{**checkpoint, 'scope': 'final'}], [observation], goal, final=True)[0]
+                    verdict, reason, observed = result['verdict'], result['reason'], result.get('observed') or text
+                except (ModelError, KeyError, ValueError, IndexError) as exc:
+                    verdict, reason, observed, result = 'not_observable', 'Checkpoint model unavailable: ' + self.agent.redact(str(exc))[:300], text, {}
+            if verdict == 'satisfied' or time.monotonic() >= deadline:break
+            time.sleep(poll_ms / 1000)
+        entry = self._record({'operation': 'CHECK', 'check_id': checkpoint['id'], 'method': 'classification', 'verdict': verdict,
+                              'label': self.agent.redact(checkpoint['expected'])[:200], 'case_id': case_id}, screen, screen)
+        attempts = case['verdicts'].get(checkpoint['id'], {}).get('attempts', 0) + 1
+        case['verdicts'][checkpoint['id']] = {**checkpoint, 'verdict': verdict, 'confidence': float(result.get('confidence', 0.0)),
+                                              'reason': reason, 'evidence_steps': [entry['step']], 'observed': str(observed)[:2000],
+                                              'attempts': attempts, 'model': result.get('model', ''), 'judged_by': 'checkpoint_model'}
+        left = [item['id'] for item in case['checkpoints'] if item['required'] and item['id'] not in case['verdicts']]
+        return {'id': checkpoint['id'], 'case_id': case_id, 'verdict': verdict, 'reason': reason, 'attempts': attempts, 'polls': polls,
+                'step': entry['step'], 'required_left': left, 'device_time': now, 'screenshot': entry['screenshot'], 'judged_by': 'checkpoint_model',
+                'snapshot': self._reply_snapshot(self.last_snapshot, self._take(screen, foreground))}
+
     def _covered_checkpoint(self, case_id, check_id, method, expected, state, context_text, near_text, since, rules):
         """The pinned case and its checkpoint. The case says what to look for; the host only says when to look."""
         bad = lambda message: DriverError('INVALID_ARGS', message, retry='never')
@@ -956,9 +1003,6 @@ class DriverSession(WebSessionMixin):
         if case is None:raise bad('This session does not cover that case; pass it in case_ids when starting the session.')
         checkpoint = next((item for item in case['checkpoints'] if item['id'] == check_id), None)
         if checkpoint is None:raise bad(f'The case has no checkpoint {check_id!r}. It has: ' + ', '.join(item['id'] for item in case['checkpoints']) + '.')
-        if checkpoint['method'] == 'classification':
-            raise DriverError('UNSUPPORTED_ACTION', 'That checkpoint needs an AI judgement, which a driver session does not make.',
-                              'Give the case an exact text or control_state checkpoint, or run the saved case.', retry='never')
         if (method and method != checkpoint['method']) or (expected and expected.strip() != checkpoint['expected']) or (state and state != checkpoint.get('state')):
             raise bad('The check differs from the saved case. Leave method, expected and state out; Scout takes them from the case.')
         if near_text or since or rules is not None:raise bad('near_text, since and rules do not apply to a saved case\'s checkpoint.')

@@ -600,7 +600,10 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(code('a', 'text_present', 'High', case_id=self.CASE), 'INVALID_ARGS')
         self.assertEqual(code('a', '', case_id='other'), 'INVALID_ARGS')
         self.assertEqual(code('missing', '', case_id=self.CASE), 'INVALID_ARGS')
-        self.assertEqual(code('ai', '', case_id=self.CASE), 'UNSUPPORTED_ACTION')
+        judged = lambda checkpoints, observations, goal, final: [{**checkpoints[0], 'verdict': 'satisfied', 'confidence': 0.97, 'reason': 'Shown.', 'model': 'jev-test'}]
+        with patch('scout_mobile.driver.evaluate_checkpoints', judged):
+            ai = driver.call(session, 'check', 'check', 'ai', '', case_id=self.CASE)['data']
+        self.assertEqual((ai['verdict'], ai['judged_by']), ('satisfied', 'checkpoint_model'))
         self.assertEqual(code('gone', '', case_id=self.CASE), 'INVALID_ARGS')
         self.assertTrue(driver.call(session, 'check', 'check', 'gone', '', case_id=self.CASE, context_text='Highlight')['ok'])
         # The session's own check of the same text does not count for the case.
@@ -608,7 +611,22 @@ class DriverTests(unittest.TestCase):
         ended, saved = self.covered(session)
         self.assertEqual(ended['covered_cases'][0]['status'], 'Inconclusive')
         verdicts = {item['id']: item['verdict'] for item in saved['covered_cases'][0]['checkpoint_results']}
-        self.assertEqual(verdicts, {'a': 'not_reached', 'ai': 'not_reached', 'gone': 'satisfied'})
+        self.assertEqual(verdicts, {'a': 'not_reached', 'ai': 'satisfied', 'gone': 'satisfied'})
+
+    def test_described_checkpoint_needs_the_right_screen_and_a_working_model(self):
+        reply, _ = self.start(screen(button('Save'), text='Almost there'), covers=[self.cover(self.point('ai', 'The story card shows', 'classification'))])
+        session = reply['data']['session_id']
+        called = []
+        def judged(*args, **kwargs):
+            called.append(args)
+            return [{**args[0][0], 'verdict': 'satisfied', 'confidence': 0.97, 'reason': 'Shown.'}]
+        with patch('scout_mobile.driver.evaluate_checkpoints', judged):
+            wrong = driver.call(session, 'check', 'check', 'ai', '', case_id=self.CASE, context_text='Make Mio yours')['data']
+        self.assertEqual((wrong['verdict'], called), ('not_observable', []))
+        def down(*args, **kwargs):raise driver.ModelError('TYPESAFE_API_KEY missing for checkpoint verification.')
+        with patch('scout_mobile.driver.evaluate_checkpoints', down):
+            self.assertEqual(driver.call(session, 'check', 'check', 'ai', '', case_id=self.CASE)['data']['verdict'], 'not_observable')
+        self.assertEqual(self.covered(session)[0]['covered_cases'][0]['status'], 'Inconclusive')
 
     def test_covered_case_without_checks_gets_no_result(self):
         reply, _ = self.start(screen(button('Save')), covers=[self.cover(self.point('a', 'Highlight'))])

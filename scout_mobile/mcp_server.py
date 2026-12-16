@@ -2523,7 +2523,8 @@ def mobile_check(session_id: str, id: str, method: Literal['text_present', 'text
                  context_text: str = '', timeout_ms: int = 0, poll_ms: int = 250, near_text: str = '', since: str = '',
                  rules: list[dict[str, Any]] | None = None, tolerance_s: int = 2, case_id: str = '') -> dict[str, Any]:
     """Have Scout judge one condition on a fresh screen and record it as a checkpoint: satisfied, violated or
-    not_observable. No model is used.
+    not_observable. Exact checks use no model. A saved case's described (classification) checkpoint, checked with
+    case_id, is judged by Scout's checkpoint model on that screen alone; call it where the expectation should hold.
     - text_present / text_absent: case-insensitive substring of the screen text (control labels are not screen text).
     - text_matches: case-insensitive regular expression in `expected`, for formats whose value varies (\\d{2}-\\d{2}).
     - control_state: the one control labeled exactly `expected` is in `state`. absent: no control has that label, alone or
