@@ -964,7 +964,7 @@ class DriverSession(WebSessionMixin):
         """A saved case's described checkpoint is never judged by a model in a driver session. Scout keeps the screen and
         its screenshot as evidence and marks the checkpoint needs_review; the host opens that screenshot
         (get_run_screenshot) and records its own verdict with review_check, labelled as the assistant's."""
-        screen, foreground = self._fresh()
+        screen, foreground = self._keyboard_down_for_evidence(*self._fresh())
         now = self._device_time()
         text = self.agent.redact(screen.text)
         if not self._in_app(foreground, screen):
@@ -987,6 +987,19 @@ class DriverSession(WebSessionMixin):
                 'next': ('get_run_screenshot(run_id, screenshot), then review_check(session_id, case_id, id, verdict, reason)'
                          if verdict == 'needs_review' else 'Reach the screen the expectation is about, then check again.'),
                 'snapshot': self._reply_snapshot(self.last_snapshot, self._take(screen, foreground))}
+
+    def _keyboard_down_for_evidence(self, screen, foreground):
+        """A screen with a focused text field is captured only with the keyboard down (its suggestions can be personal).
+        When the device says the keyboard is up, close it (Back closes only the keyboard while it is up) and read again;
+        the step is recorded. The text typed so far stays in the field."""
+        if self.platform != 'Android' or not any(e.focused and e.sensitive for e in screen.elements):return screen, foreground
+        shown = getattr(self.device, 'keyboard_shown', lambda: None)()
+        if shown is not True:return screen, foreground
+        self.device.hide_keyboard()
+        after, foreground = self._fresh()
+        self.agent.history.append({'step': len(self.agent.history), 'driver': True, 'operation': 'HIDE_KEYBOARD', 'note': 'keyboard closed so the screen can be kept as evidence',
+                                   'elapsed_ms': self.agent.elapsed_ms(), 'screenshot': None, 'after_fingerprint': after.fingerprint})
+        return after, foreground
 
     def review_check(self, case_id: str, check_id: str, verdict: str, reason: str) -> dict[str, Any]:
         """Record the host's verdict on a described checkpoint from the screenshot Scout kept for it. Only after that
@@ -1204,12 +1217,12 @@ class DriverSession(WebSessionMixin):
             raise DriverError('INVALID_ARGS', 'view=true needs a reason of 1-200 characters: what the UI tree cannot tell you.',
                               'Decide from the snapshot in the last reply. Ask for the image only for a visual question.', retry='never')
         if self.ended is not None:raise DriverError('SESSION_ENDED', 'This session has ended.', 'Start a new session.', retry='never')
-        screen, _ = self._fresh()
+        screen, _ = self._keyboard_down_for_evidence(*self._fresh())
         step = len(self.agent.history)
         name = self.agent.screenshot(screen, step)
         if name is None:
             if any(e.focused and e.sensitive for e in screen.elements):
-                why, hint = 'a text field has focus, and the keyboard can show personal suggestions', 'Move focus off the field (close the sheet or keyboard), then retry.'
+                why, hint = 'a text field has focus and the keyboard could not be confirmed closed (its suggestions can be personal)', 'Move focus off the field (close the sheet or keyboard), then retry.'
             elif self.agent.credential_used:
                 why, hint = 'a credential was typed in this session, and this screen shows a text field or an email address', 'Start a new session after signing in to capture screens with text fields.'
             else:

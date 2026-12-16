@@ -244,8 +244,9 @@ class Agent:
         if self.platform!='Android' and not self.device.capture_safe(screen):return None
         # Once credentials are used, capture only screens with no input fields or visible account values.
         if known_credential_prompt(screen.text) or any(secret in screen.xml for secret in self.secrets):return None
-        # A focused credential field may show unrelated personal suggestions in the keyboard before typing.
-        if any(e.focused and e.sensitive for e in screen.elements):return None
+        # A focused text field may show unrelated personal suggestions in the keyboard. Captured only once the device
+        # says the keyboard is down; an unknown keyboard state still withholds the screen.
+        if any(e.focused and e.sensitive for e in screen.elements) and getattr(self.device,'keyboard_shown',lambda:None)() is not False:return None
         # Avoid capturing transition/loading frames with an empty accessibility tree after login input.
         if self.credential_used and not screen.text.strip() and not screen.elements:return None
         if self.credential_used and (any(e.role=='textbox' for e in screen.elements) or EMAIL_VALUE.search(screen.text)):

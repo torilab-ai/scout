@@ -544,6 +544,20 @@ class DriverTests(unittest.TestCase):
             driver.screenshot(reply['data']['session_id'])
         self.assertIn('text field has focus', raised.exception.message)
 
+    def test_a_focused_field_is_captured_once_the_keyboard_is_closed(self):
+        reply, fake = self.start(screen(field('Ask anything', focused=True)))
+        keyboard = {'up': True}
+        fake.keyboard_shown = lambda: keyboard['up']
+        fake.hide_keyboard = lambda field=None: (fake.calls.append(('hide_keyboard',)), keyboard.update(up=False))
+        name, _ = driver.screenshot(reply['data']['session_id'])
+        self.assertTrue(name.endswith('.png'))
+        self.assertIn(('hide_keyboard',), fake.calls)
+        # Unknown keyboard state: still withheld, and nothing is sent to the device.
+        reply, fake = self.start(screen(field('Ask anything', focused=True)), serial='fake-2')
+        fake.keyboard_shown = lambda: None
+        with self.assertRaises(driver.DriverError):driver.screenshot(reply['data']['session_id'])
+        self.assertNotIn(('hide_keyboard',), fake.calls)
+
     def result_of(self, session):
         ended = driver.end(session)['data']
         return ended, json.loads((self.root / 'runner-output' / ended['run_id'] / 'result.json').read_text())
