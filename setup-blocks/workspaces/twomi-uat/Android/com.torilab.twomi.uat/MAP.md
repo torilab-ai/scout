@@ -10,9 +10,8 @@ from in the Setup column as `block | param=value | ...`; its Steps then begin on
   - **create_step2** (rev 2, 5 actions): name=Mio, style=Realistic [Realistic|Anime|Chibi|Animal|3D Game]
     - ends on: Step 2 of 3 (Look) for {{name}}, Female, with {{style}} selected and the description empty. (checks "Step 2 of 3")
     - called: step 2, step 2 Look, Step 2 of 3
-    - **create_faces** (rev 4, 6 actions): name=Mio, description=Shoulder-length brown hair, warm smile, casual knit top
+    - **create_faces** (rev 5, 6 actions): name=Mio, description=Shoulder-length brown hair, warm smile, casual knit top
       - ends on: The 4 finished face previews of {{name}} ("Is this the {{name}} you imagined?", AI preview), Face 1 selected. (checks "AI preview")
-      - called: face previews, faces screen, 4 previews, previews are shown
       - **create_step3** (rev 3, 1 actions): name=Mio
         - ends on: Step 3 of 3 (Relationship) for {{name}}, Face 1 picked. (checks "Step 3 of 3")
         - called: step 3, step 3 Relationship, Step 3 of 3, is on Relationship
