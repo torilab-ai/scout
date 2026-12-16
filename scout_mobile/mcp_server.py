@@ -39,7 +39,7 @@ from .execution_contract import decode_export, validate_execution
 from .capabilities import capabilities, diagnose
 
 
-from . import account_switch, actors, batch, library_sessions, project_report, setup_blocks, skill_import, uat_accounts
+from . import account_switch, actors, batch, dashboard_runtime, library_sessions, project_report, setup_blocks, skill_import, uat_accounts
 mcp = FastMCP(PRODUCT_NAME, instructions=skill_import.INSTRUCTIONS)
 CASE_FIELDS = ("id", "revision", "goal", "steps", "expected")
 from .evidence import inventory as evidence_inventory, allowed as evidence_allowed
@@ -642,7 +642,11 @@ def get_runner_pipeline(run_id: str | None = None, node: str | None = None) -> d
 def diagnose_environment(serial: str | None = None, package: str | None = None, workspace_id: str | None = None) -> dict[str, Any]:
     """Read-only readiness. Credentials are presence-only; proxy routing/CA and feature readiness are not inferred. No app launch, reset or service startup."""
     load_local_env()
-    return diagnose(serial, package, workspace_id)
+    report = diagnose(serial, package, workspace_id)
+    # Old code in this server or the bridge is the usual cause of "the fix did not apply" after updating Scout.
+    warnings = dashboard_runtime.code_warnings()
+    report['checks'].append({'dependency': 'scout_code', 'status': 'outdated' if warnings else 'ready', 'remedy': ' '.join(warnings)})
+    return report
 
 
 @mcp.tool()
@@ -1650,7 +1654,9 @@ def run_suite_by_actor(workspace_id: str, project: str, suite: str, serial: str,
                'phone': batch.phone_readiness(serial, os.getenv('ADB_PATH') or 'adb'),
                # Case problems that end a run Inconclusive however the app behaves; they warn and never leave a case out.
                'case_warnings': skill_import.group_case_warnings([saved[row['case_id']] for row in report['cases']]),
-               'readiness': report.get('readiness', [])}
+               'readiness': report.get('readiness', []),
+               # An MCP server or busy bridge on older code would run this batch by yesterday's rules.
+               'code_warnings': dashboard_runtime.code_warnings()}
     # Emails go in this reply only; `plan` and the session keep usernames.
     emails = _account_emails([row['account'] for row in report['cases'] if row.get('account')] + [row['account'] for row in summary['ticket_balances']])
     summary['plan'] = [{**group, 'email': emails.get(group['username'] or '', '')} for group in summary['plan']]

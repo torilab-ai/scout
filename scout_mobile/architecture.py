@@ -7,7 +7,7 @@ from __future__ import annotations
 
 LAYERS:tuple[tuple[str,str,tuple[str,...]],...]=(
     ('foundation','Configuration and product identity; no Scout imports.',
-     ('config','branding','architecture')),
+     ('config','branding','architecture','code_version')),
     ('platform','Device drivers: observe, act, record. Knows nothing about tests.',
      ('device','appium_runtime','appium_device','ios_device','web_device','devices')),
     ('contracts','Pure policies and schemas: execution contract, safety patterns, evidence rules.',
