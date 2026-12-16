@@ -50,6 +50,13 @@ class NamedControlsTest(unittest.TestCase):
 
 
 class MatchingTest(unittest.TestCase):
+    def test_label_split_across_title_and_tab(self):
+        # TC-5567-INF-06: the Customize screen shows its title and the INFO tab as separate items.
+        text = 'Customize · 108 · INFO · OUTFIT · VOICE · Hilarious Dog · Name'
+        self.assertTrue(la.shows(text, [], 'Customize Info'))
+        self.assertFalse(la.shows('Customize · 1 · 2 · 3 · 4 · INFO', [], 'Customize Info'))
+        self.assertFalse(la.shows('Info · Customize', [], 'Customize Info'))
+
     def test_step_wording_matches_the_apps_label(self):
         for wanted, label in [('Bring to life', 'Bring Mio to life · 1 ticket'), ('Next twice to return to Relationship', 'Next'),
                               ('Customize Info of the new avatar', 'Customize Info'), ('Upload photo', 'Upload a photo'),
@@ -106,6 +113,12 @@ class GivingUpTest(unittest.TestCase):
         self.assertEqual(la.missing_controls(fake), [])
         for n in range(1, 5):fake.checkpoint_verdicts[f'expected_{n}']['verdict'] = 'satisfied'
         self.assertEqual(la.missing_controls(fake), ['Bring to life'])
+
+    def test_first_step_control_never_fails_alone(self):
+        # TC-5567-INF-08: 'Try again' in step 1; the replayed setup is not proof the story card was there.
+        fake = agent([TOP], steps='Then run the case:\n1. Tap Try again.\n2. Close without saving.')
+        fake.checkpoint_verdicts = {'expected_1': {'verdict': 'not_reached', 'required': True, 'scope': 'during_run'}}
+        self.assertEqual(la.missing_controls(fake), [])
 
     def test_no_checks_is_no_evidence(self):
         fake = agent([TOP])

@@ -90,6 +90,9 @@ def named_controls(case: dict[str, Any]) -> list[str]:
     return [label for label, _ in named_steps(case)]
 
 
+SPLIT_LABEL_ITEMS = 4
+
+
 def shows(screen_text: str, labels: list[str], label: str) -> bool:
     """Whether a screen shows `label`, ignoring case and punctuation. Steps add words around a label ('Tap Next twice',
     'Open Customize Info of the new avatar'), so a control or text part the step's words start with also counts."""
@@ -104,7 +107,13 @@ def shows(screen_text: str, labels: list[str], label: str) -> bool:
         return all(word in rest for word in words)
     def qualified(part: str) -> bool:  # 'next twice to return', 'customize info of the new avatar', not 'show me' + '4 more'
         return len(part) >= 3 and wanted.startswith(part + ' ') and bool(_QUALIFIER.match(wanted[len(part) + 1:]))
-    return any(in_order(part) or qualified(part) for part in parts)
+    if any(in_order(part) or qualified(part) for part in parts):return True
+    # A label split across neighbouring items, such as a title and its tab ('Customize · 108 · INFO' for
+    # 'Customize Info'): its words in order within a few consecutive items, the first word starting an item.
+    items = [_norm(part) for part in screen_text.split('·')]
+    items = [item for item in items if item]
+    return len(words) > 1 and any(items[start].split()[:1] == words[:1] and in_order(' '.join(items[start:start + SPLIT_LABEL_ITEMS]))
+                                  for start in range(len(items)))
 
 
 def screen_shows(screen: Screen, label: str) -> bool:
@@ -181,14 +190,18 @@ def reached_case_start(agent) -> bool:
 
 
 def reached_step(agent, number: int | None) -> bool:
-    """Evidence that the run got to step `number`: the checks of every earlier step passed. QC cases number their
+    """Evidence that the run got to step `number`: the checks of every earlier step passed, and there was at least one. QC cases number their
     checks like their steps (expected_1 is step 1). Without that numbering, every required during-run check must
     have passed. No checks at all is no evidence."""
     verdicts = getattr(agent, 'checkpoint_verdicts', None) or {}
     if not verdicts:return False
     numbered = {int(m.group(1)): value['verdict'] for key, value in verdicts.items() if (m := re.fullmatch(r'expected_(\d+)', key))}
     if numbered and number is not None:
-        return all(numbered.get(earlier) == 'satisfied' for earlier in range(1, number) if earlier in numbered)
+        # At least one earlier step's check must have passed: a replayed setup alone does not show the run reached
+        # the content the case is about (TC-5567-INF-08: step 1's 'Try again' sits on a story card this account's
+        # screen did not have), so a control in a case's first step never fails the run by itself.
+        earlier = [numbered[n] for n in range(1, number) if n in numbered]
+        return bool(earlier) and all(verdict == 'satisfied' for verdict in earlier)
     during = [value['verdict'] for value in verdicts.values() if value.get('required') and value.get('scope') == 'during_run']
     return bool(during) and all(verdict == 'satisfied' for verdict in during)
 
