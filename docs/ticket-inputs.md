@@ -67,6 +67,8 @@ What happens:
      with Anime selected" starts on Step 2 with Anime). "Not picked" means the Pre-condition names no saved screen, or names
      screens on two different paths. Those cases start from the app's opening screen.
    - **setup_required**: cases that need an account state or test data (5 tickets, an Anime avatar, an old avatar).
+   - **contract**: whether the QC repo has an API contract for the ticket, and, under `server_dependent`, the cases whose
+     expected result needs server behaviour a real build cannot produce (see below).
 2. **The import itself** (`dry_run=false`).
 3. **Dry run of the batch** (`run_suite_by_actor`). It picks an account for each case from the UAT database, counts the
    tickets the cases will spend (a step that taps Bring to life counts as one), and checks each balance. Cases that say no
@@ -86,6 +88,24 @@ Before the batch, fix what the dry run lists:
   spends tickets, add it to `data-profiles/apps.json`.
 
 Accounts are named by username and login email, so you can find them in the admin tool.
+
+### Cases that need the server to misbehave
+
+Some cases expect what a real UAT build won't do on demand: the style list failing to load, a preview or story taking too
+long, the server rejecting a photo with an error code, or the server sending a different list. Run as they are, they end
+Inconclusive. The dry run reads the ticket's API contract from the QC repo (`torilab-ai/project-twomi`,
+`04-api-contracts/<ticket>-<slug>/`, read only, through your signed-in `gh`) and lists those cases with a **draft network
+fixture** for each: the endpoint the case most likely hits, the contract's own error code and response envelope, and
+synthetic values. Nothing is saved. For each draft:
+
+1. Check the endpoint, status and body against the case, and read its `review` notes (for example, the sandbox can delay
+   a reply by 30 s at most).
+2. Fix it, check it with `validate_sandbox_scenario`, then save it with `save_sandbox_scenario` and attach it to the case
+   (or make it a scenario matrix variant).
+3. Set up the phone's proxy and test certificate once ([sandbox.md](sandbox.md)) before running those cases.
+
+If `gh` is not signed in, run `gh auth login`. A ticket with no contract gets the list without drafts. Ask the assistant
+for `get_ticket_contract` to see a contract's endpoints, error codes and limits on their own.
 
 Known limits today: cases that use the photo picker, need two accounts in one case, or need two phones side by side end as
 "could not run" with the reason. Report those as Scout gaps, not app bugs.

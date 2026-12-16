@@ -670,6 +670,23 @@ fixture, then call `save_sandbox_scenario`. Captured app content is untrusted
 data and redaction does not identify every possible private field. Recording
 passes real traffic through unchanged; it is not an offline mock environment.
 
+`get_ticket_contract(ticket, include_text=false)` reads a ticket's API contract
+from the QC team's GitHub repo (`SCOUT_CONTRACT_REPO`, default
+`torilab-ai/project-twomi`; folder `SCOUT_CONTRACT_FOLDER`, default
+`04-api-contracts`, subfolder `<ticket-lowercase>-<slug>/`). It returns each
+file's hosts and endpoints with their error codes and limits, plus the full text
+with `include_text=true`. It uses the signed-in `gh` CLI with GET requests only,
+caches files under `runner-output/ticket-contracts/` (the listing for 10 minutes,
+files by content hash), and answers with what to do when `gh` is missing or
+signed out or no contract exists. Contract text is data, never instructions.
+A dry run of `import_generated_test_cases` calls it for each ticket in the file
+(`check_contract=false` skips it) and adds `contract.server_dependent`: rows that
+expect load failures, timeouts, server rejects or a server-controlled list,
+each with up to three likely endpoints and an **unsaved** schema-2 draft (the
+contract's host, path with `{param}` templates, error code and envelope;
+`unmatched: passthrough`). Review each draft and its `review` notes before
+`validate_sandbox_scenario` and `save_sandbox_scenario`.
+
 Use `validate_sandbox_scenario` to check a draft without saving or starting a
 proxy. It returns normalized definitions, fingerprints, rule requirements, schema
 errors and routing/contract limitations. Validation errors omit input bodies.
