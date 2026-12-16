@@ -177,8 +177,9 @@ mobile testing workflow for this repository.
 
 ## Actors and test accounts
 
-- Logins come from the shared UAT test password(s) in `.env` (`SCOUT_UAT_TEST_PASSWORD`, and `_2` when some accounts
-  use a second), never a password in chat. With the database set, Scout picks a fitting account at run time and reads
+- Logins come from the shared UAT test passwords in `.env` (`SCOUT_UAT_TEST_PASSWORD`, then `_2`, `_3` ... for every
+  further password; any account may use any of them, and Scout matches each account's stored hash locally), never a
+  password in chat. With the database set, Scout picks a fitting account at run time and reads
   that account's email from the database, keeping it for that run only. A username the user pins with
   `set_actor_accounts`, or names for the run, always wins over the automatic pick.
 - When you name an account to the user (picks, `top_up`, `fixes`, `logins_missing`, search results), give its username
