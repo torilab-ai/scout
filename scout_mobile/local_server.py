@@ -12,7 +12,7 @@ import threading
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from .agent import Agent, RunConfig
-from . import dashboard_jobs
+from . import code_version, dashboard_jobs
 from .evidence import inventory as evidence_inventory, allowed as evidence_allowed
 from .config import ROOT, load_local_env, getenv, default_package
 from .devices import connected
@@ -88,7 +88,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/health":
             # `root` lets clients detect a bridge started from another Scout checkout (different sandbox CA and outputs).
-            self._json(200, {"status": "ready", "capabilities": capabilities("Android",getenv("SCOUT_ANDROID_DRIVER") or "appium"), "run_lock_held": any(run_locks_held().values()), "run_locks_held": run_locks_held(), "root": str(ROOT)})
+            # `code` and `pid` let Scout restart a bridge started from older code once nothing is running on it.
+            from .library_sessions import SESSIONS
+            with SESSIONS.lock:
+                sessions_running = sum(item.get('status') in {'running', 'awaiting_input', 'stopping'} for item in SESSIONS.items.values())
+            self._json(200, {"status": "ready", "capabilities": capabilities("Android",getenv("SCOUT_ANDROID_DRIVER") or "appium"), "run_lock_held": any(run_locks_held().values()), "run_locks_held": run_locks_held(), "root": str(ROOT),
+                             "code": code_version.LOADED, "pid": os.getpid(), "sessions_running": sessions_running})
             return
         session_match = re.fullmatch(r'/library-sessions/([A-Za-z0-9_-]{1,80})',parsed.path)
         if session_match:

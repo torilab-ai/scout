@@ -141,8 +141,55 @@ def ensure_dashboard() -> tuple[str, str | None]:
     return base_url, "; ".join(filter(None, ["Dashboard server did not become ready; see runner-output/scout-dashboard.log.", initial_bridge_error]))
 
 
+def _bridge_busy(health: dict) -> bool:
+    return bool(health.get("run_lock_held") or health.get("sessions_running"))
+
+
+def _bridge_outdated(health: dict) -> bool:
+    """A bridge of this checkout started from code that has changed since (a pull or merge after it started)."""
+    from . import code_version
+    return _foreign_bridge_root(health) is None and health.get("code") != code_version.fingerprint()
+
+
+def _restart_outdated_bridge(health: dict) -> bool:
+    """Stop an idle bridge that runs older code, so the next start loads the code on disk. A busy one is left alone:
+    stopping it would interrupt a run. Returns True when it was stopped."""
+    pid = health.get("pid")
+    if not _bridge_outdated(health) or _bridge_busy(health) or type(pid) is not int or pid <= 1:
+        return False
+    import signal
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        return False
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and not _port_available(8765):
+        time.sleep(0.25)
+    return _port_available(8765)
+
+
+def code_warnings() -> list[str]:
+    """What a tester must know before a run: this MCP server, or a busy bridge, runs older Scout code than is on disk."""
+    from . import code_version
+    warnings = []
+    if code_version.stale():
+        warnings.append("This Scout MCP server was started before the Scout code changed (a pull or merge). Reload the Scout MCP "
+                        "server so the change applies.")
+    health = _bridge_health()
+    if health is not None and _bridge_outdated(health):
+        if _bridge_busy(health):
+            warnings.append("The Scout bridge is still running a batch on older Scout code. It restarts by itself on the next run "
+                            "once it is idle; to apply the change now, stop the batch first.")
+        elif type(health.get("pid")) is not int:
+            warnings.append("The Scout bridge on port 8765 predates automatic restarts. Stop it once (python -m "
+                            "scout_mobile.local_server); Scout starts the current one on the next run.")
+    return warnings
+
+
 def _ensure_bridge() -> str | None:
     health = _bridge_health()
+    if health is not None and _restart_outdated_bridge(health):
+        health = None
     if health is not None:
         foreign = _foreign_bridge_root(health)
         if foreign is None:
