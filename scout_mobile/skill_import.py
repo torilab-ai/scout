@@ -62,7 +62,11 @@ INSTRUCTIONS = (
     '# | Test Case | Pre-condition | Steps | Expected | Test Data | Priority), as a .md or .csv file (csv_path) or a Google '
     'Sheets link (sheet_url). Always convert '
     'them with import_generated_test_cases, dry run first; never map them by hand. Report held and rejected rows to the '
-    'user, and the dry run\'s contract.server_dependent rows: their sandbox drafts come from the ticket\'s API contract '
+    'user. A held row with try_on_phone is not blocked: try it on the phone by its phone_routes (set its Mode to LIVE with '
+    'those steps and re-import), and give it record_not_run_reason only after trying. After saving, run check_before_run: '
+    'it reads each case\'s account needs from the UAT database and flags an account that does not fit, so a case that '
+    'needs one is put to the user (find_accounts) instead of being marked not run. Also report '
+    'the dry run\'s contract.server_dependent rows: their sandbox drafts come from the ticket\'s API contract '
     '(get_ticket_contract) and need a human review before save_sandbox_scenario. To run a ticket or suite, drive every one of its cases yourself in '
     'driver mode, one case at a time: mobile_session_start with case_ids=[case], check its checkpoints with mobile_check '
     'case_id, mobile_session_end; record_not_run_reason for a case that cannot run. Jev chooses steps only in runs '
@@ -101,6 +105,33 @@ class Rejected(ValueError):
 
 class Held(ValueError):
     """The row is valid, but Scout should not run it yet."""
+
+
+# A held mode is a guess made from the spec. These are ways a driver session can still run such a row on the phone,
+# so a held row is tried there before anyone calls it blocked: (pattern over the row's text, modes it applies to, how).
+PHONE_ROUTES = (
+    (re.compile(r'\b(offline|no (?:internet|network|connection)|network (?:is )?(?:off|down|lost)|connection (?:drops|lost)|airplane|'
+                r'(?:send|sending) fails?|failed (?:send|message)|fails? to send)\b', re.I), {'MOCK', 'BE', 'MANUAL'},
+     'Turn the network off on the phone during a driver session (supplemental ADB: adb shell svc wifi disable and svc data '
+     'disable, then enable both); label that evidence as supplemental.'),
+    (re.compile(r'\b(analytics|tracking|track(?:ed)?|log(?:s|ged)? (?:an? )?event|event (?:fires|is sent|is logged)|logEvent|firebase)\b', re.I),
+     {'DEV', 'BE', 'MANUAL', 'LIVE'},
+     'Debug builds may log analytics events to logcat (see the app\'s NOTES.md): drive the steps and read logcat as '
+     'supplemental ADB evidence.'),
+    (re.compile(r'\b(language|japanese|日本語|locale|english)\b', re.I), {'MANUAL', 'DEV'},
+     'Switch the app language with a setup block (MAP.md) inside the session, and switch it back afterwards.'),
+    (re.compile(r'\b(background|foreground|restart|kill(?:ed)?|cold start|reopen)\b', re.I), {'MANUAL', 'DEV', 'BE'},
+     'Background or restart the app with Scout\'s typed actions in a driver session.'),
+)
+MANUAL_ROUTE = ('Drive it: record each visual expectation as a described checkpoint, check it with mobile_check case_id, '
+                'then judge the screenshot with review_check (not_observable when a still cannot settle it).')
+
+
+def phone_routes(row: dict[str, Any], mode: str) -> list[str]:
+    """Ways a held row can still run on the phone. Empty when none is known; then the hold stands."""
+    text = ' '.join(str(row.get(name) or '') for name in ('Title', 'Preconditions', 'Steps', 'Expected result'))
+    routes = [how for pattern, modes, how in PHONE_ROUTES if mode in modes and pattern.search(text)]
+    return routes + ([MANUAL_ROUTE] if mode == 'MANUAL' else [])
 
 
 QC_COLUMNS = ('#', 'Test Case', 'Pre-condition', 'Steps', 'Expected', 'Test Data', 'Priority')
@@ -583,7 +614,11 @@ def plan_import(rows: list[dict[str, Any]], platform: str, package: str, project
                 raise Rejected('Duplicate ID in this CSV.')
             plan['ready'].append(import_warnings(convert_row(row, platform, package, project)))
         except Held as reason:
-            plan['held'].append({'tc_id': identity, 'story': str(row.get('Story') or '').strip().upper(), 'mode': str(row.get('Mode') or '').strip().upper(), 'reason': str(reason)})
+            mode = str(row.get('Mode') or '').strip().upper()
+            entry = {'tc_id': identity, 'story': str(row.get('Story') or '').strip().upper(), 'mode': mode, 'reason': str(reason)}
+            if routes := phone_routes(row, mode):
+                entry |= {'try_on_phone': True, 'phone_routes': routes}
+            plan['held'].append(entry)
         except Rejected as reason:
             plan['rejected'].append({'tc_id': identity, 'reason': str(reason)})
     return plan

@@ -974,7 +974,19 @@ the required classification on that clause catches it, so review `copy_*` result
 
 Only LIVE rows with a settled result are saved. MOCK, STORE, BE, MANUAL, DEV, TBD and
 pending-contract rows return under `held` with the reason; malformed rows return
-under `rejected`. Starting conditions stay at their defaults because the app's opening screen often
+under `rejected`. A mode is the author's guess, so a held row the phone can still run carries `try_on_phone` and
+`phone_routes` (network off with adb, analytics in logcat on debug builds, a language setup block, a background or
+restart, or a described checkpoint judged with `review_check` for a MANUAL row); `counts.try_on_phone` totals them.
+Try those on the phone (set the row's Mode to LIVE with those steps and re-import) before recording a not-run reason.
+A case that needs a particular account is not a not-run case either: `check_before_run` reads its needs from the UAT
+database (tickets, avatars, styles, plan, and the workspace's own conditions) and lists a picked account that does not
+fit under `fixes`; `find_accounts` (with `facts`) searches for one to put to the user.
+
+**Account conditions per workspace.** App wording stays out of Scout: a workspace's `actors.json` lists `conditions`,
+each with `patterns` (regular expressions on the lower-cased preconditions), an optional `fact` and `value` (a yes/no
+fact the account lookup returns), a `gap` (why an account fails it) and an optional `phone_check` (what only the phone
+can confirm). A condition without a fact only asks for that phone check. The lookup's facts come from its fixed
+read-only query (`uat_accounts.py`); add a fact there, never SQL in the config. `list_actors` shows the conditions. Starting conditions stay at their defaults because the app's opening screen often
 cannot prove them, such as login on a Home feed, which would falsely block the case.
 Rows whose preconditions name an account or test data are listed under `setup_required`,
 and `mark_generated_case_explored` refuses them until an `account_username`, `account_role`, `required_data`,

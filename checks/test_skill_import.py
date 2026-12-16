@@ -162,6 +162,16 @@ class RoutingTest(unittest.TestCase):
             self.assertEqual((len(plan['ready']), plan['held'][0]['mode']), (0, mode))
         self.assertEqual(len(self.plan(row())['ready']), 1)
 
+    def test_held_rows_the_phone_can_run_say_how(self):
+        offline = self.plan(row(Mode='MOCK', Steps='1. Turn the network off. 2. Send a message.', **{'Expected result': 'The send fails and a failed mark shows'}))['held'][0]
+        self.assertTrue(offline['try_on_phone'])
+        self.assertIn('svc wifi disable', offline['phone_routes'][0])
+        tracking = self.plan(row(Mode='DEV', **{'Expected result': 'The analytics event fires with to_state=on'}))['held'][0]
+        self.assertIn('logcat', tracking['phone_routes'][0])
+        self.assertIn('review_check', self.plan(row(Mode='MANUAL'))['held'][0]['phone_routes'][-1])
+        backend = self.plan(row(Mode='BE', **{'Expected result': 'The server job resets the flag'}))['held'][0]
+        self.assertNotIn('try_on_phone', backend)
+
     def test_tbd_and_pending_contract_are_held(self):
         for overrides in ({'Expected result': 'Expected: TBD — needs PO/dev confirmation'}, {'Trace': 'AC1 pending contract'}):
             self.assertEqual(len(self.plan(row(**overrides))['held']), 1)

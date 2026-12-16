@@ -32,12 +32,14 @@ select
   (select count(*) from custom_avatars a where a.member_id = m.id and not a.is_deleted and not a.{EMPTY} and coalesce(a.style, '') = '') as avatars_without_style,
   (select count(*) from avatar_home_videos v where v.member_id = m.id and not v.is_deleted) as videos,
   exists (select 1 from member_entitlements e where e.member_id = m.id and e.is_active and not e.is_deleted) as active_plan,
+  -- The username's own avatar has a finished Emotion pack (status 2), so its chat shows no heart that sells one.
+  exists (select 1 from emotion_pack_flows f where f.custom_avatar_id = p.avatar_id and f.status = 2) as emotion_pack,
   m.id as login, m.last_login_time::date as last_used
 from picked p join members m on m.id = p.member_id and not m.is_deleted"""
 # :'usernames' is quoted by psql.
 QUERY = f"""begin transaction read only;
 with picked as (
-  select a.member_id, lower(a.username) as username, a.{EMPTY} as is_empty
+  select a.member_id, a.id as avatar_id, lower(a.username) as username, a.{EMPTY} as is_empty
   from custom_avatars a
   where lower(a.username) = any(string_to_array(:'usernames', ',')) and not a.is_deleted
 ){_FACTS};
@@ -45,7 +47,7 @@ rollback;
 """
 SEARCH = f"""begin transaction read only;
 with picked as (
-  select a.member_id, lower(a.username) as username, a.{EMPTY} as is_empty
+  select a.member_id, a.id as avatar_id, lower(a.username) as username, a.{EMPTY} as is_empty
   from custom_avatars a join members t on t.id = a.member_id
   where a.username <> '' and not a.is_deleted and t.is_test_account = 1 and t.status = 1 and t.password <> ''
 ){_FACTS}
@@ -148,7 +150,7 @@ def _csv(query: str, *variables: str) -> list[dict[str, str]]:
 def _rows(query: str, *variables: str) -> list[tuple[str, dict[str, Any]]]:
     return [(row['username'], {**{key: int(row[key]) for key in ('tickets', 'avatars', 'empty_accounts', 'avatars_without_style', 'videos')},
                                'styles': [item for item in row['styles'].split(',') if item], 'empty_account': row['empty_account'] == 't',
-                               'active_plan': row['active_plan'] == 't', 'login': row['login'], 'last_used': row['last_used']})
+                               'active_plan': row['active_plan'] == 't', 'emotion_pack': row.get('emotion_pack') == 't', 'login': row['login'], 'last_used': row['last_used']})
             for row in _csv(query, *variables)]
 
 
