@@ -942,6 +942,73 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(driver.call('dmissing', 'snapshot', 'snapshot')['error']['code'], 'SESSION_NOT_FOUND')
 
 
+class DriverBlockTests(DriverTests.__bases__[0]):
+    """A setup block replayed inside a driver session (synthetic device)."""
+    setUp = DriverTests.setUp
+    end_all = DriverTests.end_all
+    start = DriverTests.start
+
+    def save(self, name, actions, after='', ends='Step 1 of 3', params=None):
+        from scout_mobile import setup_blocks
+        setup_blocks.save({'name': name, 'platform': 'Android', 'package': PACKAGE, 'starts_from': 'anywhere', 'ends_on': 'there',
+                           'ends_on_text': ends, 'after': after, 'params': params or [], 'actions': actions}, 0)
+
+    def tap(self, i, label, **extra):
+        return {'id': i, 'operation': 'TAP', 'package': PACKAGE, 'selector': {'text': label}, **extra}
+
+    @staticmethod
+    def xml_screen(*labels, text=''):
+        """A screen whose hierarchy holds real clickable nodes, so typed selectors resolve as on a device."""
+        base = screen(*[button(label, bounds=(0, 100 * i, 500, 100 * i + 80)) for i, label in enumerate(labels)], text=text)
+        nodes = ''.join(f'<node class="android.widget.Button" text="{label}" clickable="true" enabled="true" bounds="[0,{100 * i}][500,{100 * i + 80}]"/>'
+                        for i, label in enumerate(labels))
+        return Screen(f'<hierarchy>{nodes}</hierarchy>', base.elements, base.text, base.fingerprint + str(len(labels)), 1080, 2400)
+
+    def blocks_dir(self):
+        folder = self.root / 'blocks'
+        patcher = patch.dict(os.environ, {'SCOUT_BLOCKS_DIR': str(folder)});patcher.start();self.addCleanup(patcher.stop)
+
+    def test_block_replays_its_chain_in_the_session_and_reports_the_end_screen(self):
+        self.blocks_dir()
+        self.save('open', [self.tap('account', 'Account'), self.tap('skip', 'Close', optional=True, timeout_ms=200)], ends='Create')
+        self.save('step1', [self.tap('create', 'Create')], after='open')
+        reply, fake = self.start(self.xml_screen('Account'))
+        fake.queue = [self.xml_screen('Create'), self.xml_screen('Next', text='Step 1 of 3')]
+        session = reply['data']['session_id']
+        done = driver.call(session, 'block', 'block', 'step1')['data']
+        self.assertEqual((done['status'], done['chain'], done['replayed'], done['total']), ('Passed', ['open', 'step1'], 3, 3), done.get('stopped'))
+        self.assertTrue(done['reached_end_screen'])
+        self.assertIn('Next', [node.get('label') for node in done['snapshot']['elements']])
+        ended = driver.end(session)['data']
+        trace = json.loads((self.root / 'runner-output' / ended['run_id'] / 'trace.json').read_text())
+        steps = trace if isinstance(trace, list) else trace.get('steps') or trace.get('history')
+        self.assertEqual([s.get('block') for s in steps if s.get('action_id')], ['open', 'open', 'step1'])
+        self.assertTrue(any(s.get('operation') == 'BLOCK' and s.get('status') == 'Passed' for s in steps))
+
+    def test_a_stopped_block_hands_the_screen_back_to_the_host_and_the_session_goes_on(self):
+        self.blocks_dir()
+        self.save('step1', [self.tap('create', 'Create')])
+        reply, fake = self.start(self.xml_screen('Somewhere else'))
+        session = reply['data']['session_id']
+        done = driver.call(session, 'block', 'block', 'step1')['data']
+        self.assertEqual(done['status'], 'Stopped')
+        self.assertEqual(done['stopped']['action_id'], 'step1.create')
+        self.assertIn('Carry on', done['next'])
+        self.assertTrue(driver.call(session, 'snapshot', 'snapshot')['ok'])
+
+    def test_block_arguments_are_checked_before_the_device_is_touched(self):
+        self.blocks_dir()
+        self.save('step1', [{'id': 'who', 'operation': 'REQUIRE', 'package': PACKAGE, 'require_account': True, 'reason': 'Right account.', 'timeout_ms': 200}])
+        reply, fake = self.start(self.xml_screen('Account'))
+        session = reply['data']['session_id']
+        calls = len(fake.calls)
+        self.assertEqual(driver.call(session, 'block', 'block', 'nope')['error']['code'], 'INVALID_ARGS')
+        self.assertIn('account_username', driver.call(session, 'block', 'block', 'step1')['error']['message'])
+        self.assertEqual(len(fake.calls), calls)
+        batch = driver.call(session, 'batch', 'batch', [{'op': 'block', 'name': 'step1', 'account_username': 'someone_else'}])
+        self.assertEqual(batch['data']['results'][0]['status'], 'Stopped')
+
+
 class SavedRunPromptAccountTests(unittest.TestCase):
     def test_bridge_keeps_the_prompt_account_out_of_files_and_signature_and_hands_it_to_the_job(self):
         import threading, uuid

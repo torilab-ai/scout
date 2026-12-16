@@ -2545,12 +2545,26 @@ def mobile_check(session_id: str, id: str, method: Literal['text_present', 'text
 
 
 @mcp.tool()
+def mobile_block(session_id: str, name: str, params: dict[str, dict[str, str]] | None = None, shared_params: dict[str, str] | None = None,
+                 account_username: str = '') -> dict[str, Any]:
+    """Replay a saved setup block (list_setup_blocks) inside this driver session, after the blocks its `after` chain
+    needs: Scout runs its typed actions with no model choosing steps, and every action is recorded in this session's
+    run, beside your own steps and checks. params maps a block name to its params; shared_params (e.g. {"name": "Mio"})
+    goes to every block in the chain that declares it. Pass account_username when a block checks the account. Passed
+    means the block's ends_on_text is on screen; Stopped names the action that broke, and you carry on from the
+    current screen yourself (Scout never hands the rest to Jev in a driver session). Use it for the route to a case's
+    first step instead of tapping through it; also available as a mobile_batch step {"op": "block", ...}."""
+    from . import driver
+    return driver.call(session_id, 'block', 'block', name, params, shared_params, account_username)
+
+
+@mcp.tool()
 def mobile_batch(session_id: str, steps: list[dict[str, Any]], until_text: str | None = None) -> dict[str, Any]:
     """Run up to 20 steps in one call. Each step is {"op": ...} with that tool's arguments: tap/clear (ref, or an
     exact label, or a resource id), long_press (a target or text, optional hold_ms), type (+ text or credential,
     optional keep_keyboard), swipe (direction, optional target or text inside the area), back,
     wait (text or absent_text, timeout_ms), check (check_id, method, expected, state, context_text, timeout_ms, case_id),
-    find (query), snapshot. tap, long_press, type, clear, swipe and back may also carry wait_text (and timeout_ms,
+    find (query), snapshot, block (name, params, shared_params, account_username: as mobile_block). tap, long_press, type, clear, swipe and back may also carry wait_text (and timeout_ms,
     default 5000): the step then ends once that text is on screen, so a known path needs no separate wait steps; if it
     does not appear the step fails with TIMEOUT after the input was delivered. Every step is guarded and recorded like a single call. The batch stops at the first
     failure (ok false; error.details lists the results so far) or as soon as `until_text` is on screen. Only the final

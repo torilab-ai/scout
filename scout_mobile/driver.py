@@ -30,7 +30,7 @@ from .agent import Agent, RunConfig
 from .checkpoints import CONTROL_STATES, STATES_TEXT, control_state
 from .config import ROOT, getenv, named_account
 from .device import INPUT_LIMIT, TOUCH_MARGIN, DeviceError, Element, Screen, TargetCovered, clear_press_point, point_element, scroll_areas, text_rects
-from .execution_runtime import ExecutionBlocked, check_text_entry
+from .execution_runtime import Boundary, ExecutionBlocked, Protocol, check_text_entry, stop_reason
 from .model import is_credential_field
 from .safety import (CONSENT_GATE, CONSENT_WORD, CREDENTIAL_MANAGER, GUARD_TEXT, PRIVATE_CODE_FIELD, SWIPE_INSTRUCTION,
                      known_credential_prompt, STORE_PACKAGE, money_refusal, store_payment_sheet, store_refusal, test_payment)
@@ -77,7 +77,9 @@ CHECK_ID = re.compile(r'^[A-Za-z0-9_-]{1,40}$')
 MAX_CHECKS = 12
 MAX_COVERED = 6  # saved cases one session can record results for
 MAX_BATCH = 20
-BATCH_OPS = frozenset({'tap', 'long_press', 'type', 'clear', 'swipe', 'back', 'wait', 'check', 'snapshot', 'find'})
+BATCH_OPS = frozenset({'tap', 'long_press', 'type', 'clear', 'swipe', 'back', 'wait', 'check', 'snapshot', 'find', 'block'})
+MAX_BLOCKS = 10  # setup-block replays per session
+BLOCK_TIMEOUT_SECONDS = 900
 # Batch actions that may carry their own wait_text (and timeout_ms): the step ends when that text is on screen.
 WAITING_OPS = frozenset({'tap', 'long_press', 'type', 'clear', 'swipe', 'back'})
 
@@ -119,6 +121,36 @@ def time_label(rules: list[dict[str, Any]], created: datetime, now: datetime) ->
         if rule['same_year'] and local.year != now.year:continue
         return re.sub(r'\{(\w+)\}', lambda match: str(values[match.group(1)]), rule['text'])
     return ''
+
+
+class BlockReplay(Protocol):
+    """Replays a setup block's typed actions inside a driver session: same grounding, guards and evidence as a saved
+    path, recorded in the session's own trace. A stop is never handed to Jev; the host, already driving, carries on."""
+    def __init__(self, agent: Agent, number: int):
+        self.number = number
+        self.a = agent;self.spec = agent.execution;self.samples = [];self.results = []
+        self.events = [];self.consumed = set();self.truncated = False;self.last_wait_screen = None;self.last_wait_package = None
+        self.ready = None;self.dispatching = False;self.reads = 0;self.read_ms = 0
+        self.replay = {'mode': 'not_started', 'replayed': 0, 'total': len(self.spec['actions'])}
+        self.began = time.monotonic()
+
+    def save(self):
+        path = self.a.output / f'block-{self.number}-evidence.json'
+        path.write_text(json.dumps({'schema_version': 2, 'replay': self.replay, 'events': self.events, 'samples': self.samples}, indent=2) + '\n')
+
+    def check_budget(self):
+        if time.monotonic() - self.began > self.spec['timeout_seconds']:
+            from .execution_runtime import ObservationIncomplete
+            raise ObservationIncomplete('Setup block time budget reached.')
+
+    def stopped(self, exc, position, action):
+        reason = stop_reason(exc, self.dispatching)
+        self.dispatching = False;self.ready = None
+        self.replay.update(mode='stopped', stop_reason=reason, action_id=action['id'], operation=action['operation'],
+                           stopped_at=position + 1, detail=self.a.redact(str(exc))[:300], replayed=position)
+        self.event('replay_stopped', action_id=action['id'], stop_reason=reason)
+        self.a.flush_screenshots(raise_errors=False)
+        return None
 
 
 class DriverError(Exception):
@@ -247,6 +279,7 @@ class DriverSession(WebSessionMixin):
         self.tree_reads = 0  # replies that gave the host the UI tree
         self.images_viewed = 0  # images the host asked to see
         self.leased = False
+        self.blocks_run = 0
         self.clock: dict[str, Any] = {}
 
     # ----- lifecycle -------------------------------------------------------------------------------------------
@@ -1071,6 +1104,80 @@ class DriverSession(WebSessionMixin):
                               details={'reason': 'label_absent' if not matches else 'label_ambiguous'}, snapshot=self._snapshot_data(snapshot))
         return f'@{snapshot.id}:e{matches[0].index}'
 
+    def block(self, name: str, params: dict[str, dict[str, str]] | None = None, shared_params: dict[str, str] | None = None,
+              account_username: str = '') -> dict[str, Any]:
+        """Replay a saved setup block, after the blocks its `after` chain needs, on this session's device and record
+        every action in this session's trace. No model chooses a step. Passed when the block's ends_on_text is on screen;
+        on a stop the reply names the action and the host carries on from the current screen itself."""
+        if self.ended is not None:raise DriverError('SESSION_ENDED', 'This session has ended.', 'Start a new session.', retry='never')
+        if self.platform == 'Web':raise DriverError('UNSUPPORTED_ACTION', 'Setup blocks run on Android and iOS sessions.', retry='never')
+        if self.blocks_run >= MAX_BLOCKS:raise DriverError('INVALID_ARGS', f'A session replays at most {MAX_BLOCKS} setup blocks.', retry='never')
+        from . import setup_blocks
+        from .agent import with_unique
+        from .starting_conditions import validate_account_username
+        bad = lambda message: DriverError('INVALID_ARGS', message, retry='never')
+        try:
+            names = setup_blocks.chain(self.platform, self.package, name)
+            params = params or {}
+            unknown = sorted(set(params) - set(names))
+            if unknown:raise bad(f'params names {unknown[0]!r}, which is not in the chain {" -> ".join(names)}.')
+            actions = []
+            for block_name in names:
+                declared = {p['name'] for p in setup_blocks.load(self.platform, self.package, block_name)['params']}
+                given = {k: v for k, v in (shared_params or {}).items() if k in declared} | params.get(block_name, {})
+                actions.append({'id': block_name, 'operation': 'USE_BLOCK', 'package': self.package, 'block': block_name, 'params': given})
+            execution = {'schema_version': 2, 'required_capabilities': ['setup_blocks'], 'actions': actions, 'finish': 'verify',
+                         'timeout_seconds': BLOCK_TIMEOUT_SECONDS}
+            expanded, records = setup_blocks.expand(execution, self.platform)
+            target = setup_blocks.load(self.platform, self.package, name)
+            username = validate_account_username(account_username)
+        except DriverError:raise
+        except (ValueError, KeyError, setup_blocks.BlockError) as exc:raise bad(str(exc)[:300]) from None
+        if any(a['operation'] == 'REQUIRE' and a['require_account'] for a in expanded['actions']) and not username:
+            raise bad(f'{" -> ".join(names)} checks the signed-in account: pass account_username.')
+        if any(a['operation'] == 'PURCHASE_ENTRY' for a in expanded['actions']):raise bad('Setup blocks cannot buy.')
+        agent = self.agent
+        saved = (agent.execution, agent.execution_template, agent.boundary, agent.account_username, agent.account_source)
+        self.blocks_run += 1
+        first_step = len(agent.history)
+        agent.execution_template = expanded
+        agent.execution = with_unique(expanded, agent.unique_value)
+        agent.boundary = Boundary(agent)
+        if username:agent.account_username, agent.account_source = username, 'run input'
+        runner = BlockReplay(agent, self.blocks_run)
+        started = time.monotonic()
+        try:
+            runner.replay.update(mode='replaying')
+            for position, action in enumerate(agent.execution['actions']):
+                try:runner.run_action(action)
+                except Exception as exc:
+                    runner.stopped(exc, position, action)
+                    break
+                runner.replay['replayed'] = position + 1
+            else:
+                agent.flush_screenshots(raise_errors=False)
+                runner.replay.update(mode='replayed')
+                runner.event('replay_finished', replayed=runner.replay['replayed'], total=runner.replay['total'])
+        finally:
+            agent.execution, agent.execution_template, agent.boundary, agent.account_username, agent.account_source = saved
+        for entry in agent.history[first_step:]:  # each replayed step names the block it came from (<block>.<action>)
+            entry.setdefault('block', str(entry.get('action_id') or name).split('.')[0])
+        screen, foreground = self._fresh()
+        reached = target['ends_on_text'].casefold() in agent.redact(screen.text).casefold()
+        status = 'Passed' if runner.replay['mode'] == 'replayed' and reached else 'Stopped'
+        agent.history.append({'step': len(agent.history), 'driver': True, 'operation': 'BLOCK', 'label': name, 'block_chain': names,
+                              'status': status, 'replay': runner.replay, 'blocks': records, 'screenshot': None, 'elapsed_ms': agent.elapsed_ms()})
+        agent._save_partial_trace()
+        self.actions += 1
+        reply = {'block': name, 'chain': names, 'status': status, 'replayed': runner.replay['replayed'], 'total': runner.replay['total'],
+                 'ends_on_text': target['ends_on_text'], 'reached_end_screen': reached, 'seconds': round(time.monotonic() - started, 1),
+                 'first_step': first_step, 'last_step': len(agent.history) - 2}
+        if status != 'Passed':
+            reply['stopped'] = {k: runner.replay[k] for k in ('stop_reason', 'action_id', 'operation', 'detail') if k in runner.replay} or {'detail': 'The end screen text is not on screen.'}
+            reply['next'] = 'Carry on from the current screen yourself to reach the block\'s end screen, then continue the case.'
+        reply['snapshot'] = self._reply_snapshot(self.last_snapshot, self._take(screen, foreground))
+        return reply
+
     def batch(self, steps: list[dict[str, Any]], until_text: str | None = None) -> dict[str, Any]:
         """Run up to MAX_BATCH steps in order, each guarded and recorded like a single call; stop at the first failure,
         or as soon as `until_text` is on screen. Only the final screen is returned."""
@@ -1111,6 +1218,7 @@ class DriverSession(WebSessionMixin):
                                                       step.get('required', True), step.get('context_text', ''), int(step.get('timeout_ms', 0)), int(step.get('poll_ms', 250)),
                                                       step.get('near_text', ''), step.get('since', ''), step.get('rules'), step.get('tolerance_s', 2), step.get('case_id', ''))
                 elif op == 'find':reply = self.find(step.get('query', ''))
+                elif op == 'block':reply = self.block(str(step.get('name', '')), step.get('params'), step.get('shared_params'), str(step.get('account_username', '')))
                 else:reply = self.snapshot()
             except DriverError as exc:
                 self._step_wait = None
@@ -1124,7 +1232,7 @@ class DriverSession(WebSessionMixin):
                 raise DriverError('INVALID_ARGS', f'Step {index}: {str(exc)[:200]}', retry='never', details={'failed_step': index, 'results': results}) from None
             summary = {'index': index, 'op': op, 'ok': True}
             self._step_wait = None
-            for key in ('step', 'page_changed', 'verdict', 'id', 'matches'):
+            for key in ('step', 'page_changed', 'verdict', 'id', 'matches', 'status', 'replayed'):
                 if key in reply:summary[key] = reply[key]
             results.append(summary)
             if until_text and self.last_snapshot is not None and until_text.casefold() in self.agent.redact(self.last_snapshot.screen.text).casefold():

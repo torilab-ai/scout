@@ -77,8 +77,10 @@ mobile testing workflow for this repository.
   those checks. To test a saved case by hand, pass its ID in `case_ids` and check its own checkpoints with
   `mobile_check` `case_id`, so the result is recorded on that case. For a session that already
   ended, use `record_session_on_case`. When a saved case cannot be run, say why with
-  `record_not_run_reason`; never leave it unexplained. Use `mobile_batch` for repetitive steps such as swiping until a text
-  appears.
+  `record_not_run_reason`; never leave it unexplained. Reach a case's first step with `mobile_block` (a saved setup
+  block, replayed inside the session with no model choosing steps) rather than tapping through the route; if it stops,
+  carry on from that screen yourself. Use `mobile_batch` for repetitive steps such as swiping until a text
+  appears, and save a route that keeps repeating across cases as a setup block.
 - Use `run_mobile_test_from_prompt` (Jev chooses the actions) only when the user
   asks for an unattended prompt run. Pass the selected `platform`, `package`,
   `serial`, a concise goal, and a bounded `max_steps`, ground steps in observed
