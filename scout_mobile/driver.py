@@ -81,7 +81,7 @@ MAX_COVERED = 6  # saved cases one session can record results for
 MAX_BATCH = 20
 BATCH_OPS = frozenset({'tap', 'long_press', 'type', 'clear', 'swipe', 'back', 'wait', 'check', 'snapshot', 'find', 'block', 'read'})
 READ_LIMIT = 4000  # characters of screen text a batch `read` step returns
-MAX_BLOCKS = 10  # setup-block replays per session
+MAX_BLOCKS = 60  # setup-block replays per session; each also counts as one of the session's MAX_ACTIONS
 BLOCK_TIMEOUT_SECONDS = 900
 
 
@@ -1134,7 +1134,7 @@ class DriverSession(WebSessionMixin):
         device ran that part of the chain with the same revisions and params."""
         if self.ended is not None:raise DriverError('SESSION_ENDED', 'This session has ended.', 'Start a new session.', retry='never')
         if self.platform == 'Web':raise DriverError('UNSUPPORTED_ACTION', 'Setup blocks run on Android and iOS sessions.', retry='never')
-        if self.blocks_run >= MAX_BLOCKS:raise DriverError('INVALID_ARGS', f'A session replays at most {MAX_BLOCKS} setup blocks.', retry='never')
+        if self.blocks_run >= MAX_BLOCKS:raise DriverError('ACTION_LIMIT', f'A session replays at most {MAX_BLOCKS} setup blocks.', 'End this session and start a new one.', retry='never')
         from . import setup_blocks
         from .agent import with_unique
         from .starting_conditions import validate_account_username

@@ -1032,6 +1032,19 @@ class DriverBlockTests(DriverTests.__bases__[0]):
         again = driver.call(reply['data']['session_id'], 'block', 'block', 'step1', None, None, '', True)['data']
         self.assertEqual(again.get('resumed_after'), 'open')
 
+    def test_a_session_replays_many_blocks(self):
+        from scout_mobile import setup_blocks
+        self.blocks_dir()
+        setup_blocks.save({'name': 'open_next', 'platform': 'Android', 'package': PACKAGE, 'starts_from': 'any', 'ends_on': 'Next', 'ends_on_text': 'Next',
+                           'after': '', 'params': [], 'actions': [{'id': 'next', 'operation': 'TAP', 'package': PACKAGE, 'selector': {'text': 'Next'}}]}, 0)
+        reply, fake = self.start(self.xml_screen('Next'))
+        session = reply['data']['session_id']
+        for _ in range(12):
+            self.assertEqual(driver.call(session, 'block', 'block', 'open_next')['data']['status'], 'Passed')
+        with patch.object(driver, 'MAX_BLOCKS', 12):
+            refused = driver.call(session, 'block', 'block', 'open_next')['error']
+        self.assertEqual((refused['code'], refused['suggestion']), ('ACTION_LIMIT', 'End this session and start a new one.'))
+
     def test_a_batch_saved_as_a_block_replays_for_the_next_tester(self):
         from scout_mobile import setup_blocks
         self.blocks_dir()
