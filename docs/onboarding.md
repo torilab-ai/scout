@@ -89,7 +89,8 @@ teammate's running session.
 
 Ask your assistant to import the team's exported case JSON with
 `import_test_cases` (dry run first), or a `cases.csv` from the
-`generate-test-cases` skill with `import_generated_test_cases`. Then run one
+`generate-test-cases` skill or a QC team `tc_*.md` file with `import_generated_test_cases`
+(see [Testing from a QC test case file](ticket-inputs.md#testing-from-a-qc-test-case-file)). Then run one
 saved case end to end and check that its result is in your dashboard.
 
 Before filing a bug from a Failed run, review the checkpoint evidence: a
