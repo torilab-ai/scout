@@ -18,7 +18,11 @@ class FakeDashboard:
         self.workspaces = [{'id': WORKSPACE if i == 0 else f'w{i}', 'name': name} for i, name in enumerate(workspaces)]
         self.cases, self.runs, self.files = [], {}, []
 
+    projects = {}  # workspace id -> project names that have cases there
+
     def library(self, **params):
+        if params.get('action') == 'suites':
+            return {'items': [{'project': params['project']}] if params['project'] in self.projects.get(params['workspace'], ()) else []}
         return {'items': self.workspaces}
 
     def request(self, path, packet=None, *, headers=None, **_):
@@ -69,6 +73,27 @@ class SyncLocalRunTest(unittest.TestCase):
         self.assertEqual(second['uploaded_evidence'], [])
         self.assertEqual((len(client.cases), len(client.runs)), (1, 1))
 
+    def test_a_project_inside_a_workspace_files_the_run_there(self):
+        self.write(project='AI Avatar')
+        client = FakeDashboard(workspaces=('Twomi UAT', 'Other'))
+        client.projects = {WORKSPACE: {'AI Avatar'}}
+        dashboard_client.sync_local_run(client, 'run1')
+        self.assertEqual(client.cases[0]['workspace_id'], WORKSPACE)
+        client.projects = {WORKSPACE: {'AI Avatar'}, 'w1': {'AI Avatar'}}
+        self.write('run2', project='AI Avatar')
+        with self.assertRaisesRegex(ValueError, 'Choose a workspace'):dashboard_client.sync_local_run(client, 'run2')
+
+    def test_a_long_run_fits_the_dashboard_trace_limit_and_keeps_every_step(self):
+        audit = lambda i: {'request': {'model': 'jev', 'questions': {f'q{n}': 'x' * 3000 for n in range(4)}}, 'response': {'q0': 'yes'}, 'latency_ms': i}
+        steps = [{'step': i, 'operation': 'TAP', 'label': f'Step {i}', 'elapsed_ms': i, 'jev': audit(i)} for i in range(60)]
+        body = dashboard_client._run_body({'steps': steps, 'status': 'Passed'}, 'run1', CASE, 1, 'Scout import')
+        self.assertLessEqual(len(json.dumps(body['trace'])), dashboard_client.TRACE_LIMIT)
+        self.assertEqual([e['label'] for e in body['trace']], [f'Step {i}' for i in range(60)])
+        self.assertEqual(body['trace'][0]['jev']['response'], {'q0': 'yes'})
+        self.assertEqual(body['trace'][0]['jev']['request']['questions'], ['q0', 'q1', 'q2', 'q3'])
+        short = dashboard_client._run_body({'steps': steps[:2], 'status': 'Passed'}, 'run1', CASE, 1, 'Scout import')
+        self.assertEqual(short['trace'][0]['jev']['request']['questions']['q0'], 'x' * 3000)
+
     def test_exported_case_run_is_saved_too(self):
         self.write(case_id='local-path', suite='CA-1')
         client = FakeDashboard()
@@ -112,6 +137,15 @@ class SyncLocalRunTest(unittest.TestCase):
         self.assertEqual([step['operation'] for step in first['trace']], ['CHECK', 'VERIFY_CHECKPOINTS'])
         self.assertEqual(first['trace'][-1]['checkpoint_results'][0]['id'], 'a')
         self.assertEqual(len(reply['covered_cases']), 2)
+
+    def test_an_optional_extra_check_does_not_stop_the_cases_from_filing(self):
+        extra = {'id': 'before', 'expected': 'x', 'scope': 'final', 'required': False, 'method': 'text_present'}
+        self.write(covered_cases=[self.covered(CASE)], checkpoints=[extra], steps=[{'step': 0, 'operation': 'CHECK', 'case_id': CASE}])
+        client = FakeDashboard()
+        reply = dashboard_client.sync_local_run(client, 'run1')
+        self.assertEqual(client.cases, [])
+        self.assertEqual([run['caseId'] for run in client.runs.values()], [CASE])
+        self.assertIn('optional checks stay', reply['note'])
 
     def test_a_case_edited_during_the_session_is_reported_and_others_still_save(self):
         self.write(covered_cases=[self.covered(CASE), self.covered('33333333-3333-4333-8333-333333333333')])

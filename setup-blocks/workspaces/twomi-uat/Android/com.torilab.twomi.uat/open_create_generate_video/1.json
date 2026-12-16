@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "name": "open_create_generate_video",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps the Generate Video tab. View only: Create here spends tickets. Close on this screen leaves Create altogether.",
+  "starts_from": "The Create screen (open_create_tab).",
+  "ends_on": "Create > Generate Video, \"Generate with prompt\" (Video prompt field, Refine, Create, Length 10s/15s, Copy a template, Ticket Balance).",
+  "ends_on_text": "Generate with prompt",
+  "after": "open_create_tab",
+  "params": [],
+  "controls": [
+    "Close",
+    "Ticket Balance 99",
+    "Copy a template",
+    "Video prompt",
+    "Refine",
+    "Create",
+    "15s"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_generate",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Generate Video"
+      },
+      "wait_text": "Generate with prompt",
+      "timeout_ms": 8000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "268add4129a402a5419a6307ac69d38d3e53bad01eba58ca3e0f17bd2a18d60d",
+  "saved_at": "2026-12-16T14:53:28+00:00"
+}

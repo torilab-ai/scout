@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "name": "open_verification_badge",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Account > More options > Verification Badge. The plan sheet opens by itself over the Verification Badge page; Close on it leaves that page (Get verified, View authentication badge), Back then returns. View only: Subscribe now is a purchase.",
+  "starts_from": "Account page (open_account).",
+  "ends_on": "The Verification Badge plan sheet (\"Trust and benefits with premium badge\": Standard / Premium, Subscribe now), shown over the Verification Badge page (Get verified, View authentication badge).",
+  "ends_on_text": "Trust and benefits with premium badge",
+  "after": "open_account",
+  "params": [],
+  "controls": [
+    "Close",
+    "Standard",
+    "Premium",
+    "Subscribe now",
+    "Payment Services Act",
+    "Personal Data Notice",
+    "Terms of Use"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_more",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "More options"
+      },
+      "wait_text": "Verification Badge",
+      "timeout_ms": 8000
+    },
+    {
+      "id": "tap_badge",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Verification Badge"
+      },
+      "wait_text": "Trust and benefits with premium badge",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "7ffc53114768d7413c217861ad7fd10a4e6fbfc68e5faa06c5ec753e02d94534",
+  "saved_at": "2026-12-16T14:54:01+00:00"
+}

@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "name": "open_settings_password",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps Password & Security. View only.",
+  "starts_from": "User Settings at the top (open_settings).",
+  "ends_on": "Change Password (Current / New / Confirm New Password, Forgot your password?, Update Password disabled).",
+  "ends_on_text": "Change Password",
+  "after": "open_settings",
+  "params": [],
+  "controls": [
+    "Back",
+    "Show password",
+    "Forgot your password?",
+    "Update Password"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_password",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Password & Security"
+      },
+      "wait_text": "Change Password",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "fc34b7d260b0af7501cfe457f6a2d0357506ff7d474f773003502aeb63f3c08f",
+  "saved_at": "2026-12-16T14:53:29+00:00"
+}

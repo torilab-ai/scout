@@ -128,6 +128,34 @@ def sync_run(client: DashboardClient, run_id: str, workspace_id: str) -> dict:
     return _attach_evidence(client,saved['id'],folder,workspace_id)
 
 
+TRACE_LIMIT = 190_000  # the dashboard refuses a run whose trace is over 200,000 characters (HTTP 413)
+
+
+def fit_trace(trace: list[dict]) -> list[dict]:
+    """Keep the uploaded trace under the dashboard's limit. The Jev audit on each step is nearly all of a long run's
+    trace, and the whole audit is also uploaded as jev-output.json: drop the questions' text first, then the answers
+    of the oldest steps. Steps, actions, screenshots and checkpoint results are always kept."""
+    size = lambda: len(json.dumps(trace))
+    if size() <= TRACE_LIMIT:
+        return trace
+    for entry in trace:
+        if 'jev' in entry:
+            questions = entry['jev']['request'].get('questions') or {}
+            entry['jev']['request']['questions'] = sorted(questions) if isinstance(questions, dict) else []
+            entry['jev']['trimmed'] = 'Question text left out to fit the dashboard; see jev-output.json.'
+    for entry in trace:
+        if size() <= TRACE_LIMIT:
+            break
+        if 'jev' in entry:
+            entry['jev'] = {'trimmed': 'Jev audit left out to fit the dashboard; see jev-output.json.', 'latency_ms': entry['jev'].get('latency_ms')}
+    for entry in trace:
+        if size() <= TRACE_LIMIT:
+            break
+        for key in ('verification', 'starting_condition_results'):
+            if key in entry:entry[key] = {'trimmed': 'Left out to fit the dashboard; see result.json.'}
+    return trace
+
+
 def _run_body(result: dict, run_id: str, case_id: str, revision: int, source: str) -> dict:
     trace=[]
     for step in result['steps']:
@@ -138,6 +166,7 @@ def _run_body(result: dict, run_id: str, case_id: str, revision: int, source: st
             audit=step['jev']
             entry['jev']={'request':{'model':audit['request'].get('model',''),'questions':audit['request'].get('questions',{})},'response':audit['response'],'latency_ms':audit['latency_ms']}
         trace.append(entry)
+    trace=fit_trace(trace)
     return {'caseId':case_id,'revision':revision,'externalRunId':run_id,
           'status':result['status'],'build':result.get('build') or 'unknown','device':result.get('device') or 'unknown',
           'device_info':result.get('device_info',{}),'app_logs':bound_log_tail(result.get('app_logs','')),
@@ -185,7 +214,12 @@ def _workspace_for(client: DashboardClient, project: str) -> str:
         return named[0]['id']
     if len(items) == 1:
         return items[0]['id']
-    raise ValueError('Choose a workspace: the project name matches none of the dashboard workspaces. Use sync_run_result with a workspace_id.')
+    # A project usually lives inside a workspace ("AI Avatar" in "Twomi UAT"): file the run where that project's cases are.
+    holding = [item['id'] for item in items if project.strip()
+               and client.library(action='suites', workspace=item['id'], project=project, limit=1)['items']]
+    if len(holding) == 1:
+        return holding[0]
+    raise ValueError('Choose a workspace: the project name matches none of the dashboard workspaces or their projects. Use sync_run_result with a workspace_id.')
 
 
 def sync_local_run(client: DashboardClient, run_id: str, workspace_id: str | None = None) -> dict:
@@ -198,8 +232,13 @@ def sync_local_run(client: DashboardClient, run_id: str, workspace_id: str | Non
     result = json.loads((folder/'result.json').read_text(encoding='utf-8'))
     if result.get('covered_cases'):
         reply = {'covered_cases': _sync_covered(client, run_id, folder, result, workspace_id)}
-        # The session is filed on its own only when it also had checks of its own.
-        return {**reply, **_sync_session(client, run_id, folder, result, workspace_id)} if result.get('checkpoints') else reply
+        # The session is filed on its own only when it also had a required check of its own: optional extras alone
+        # cannot make a case (one checkpoint must be required), and they stay in this run's local result.
+        if any(item.get('required') for item in result.get('checkpoints') or []):
+            return {**reply, **_sync_session(client, run_id, folder, result, workspace_id)}
+        if result.get('checkpoints'):
+            reply['note'] = "The session's own optional checks stay in the local result; only the cases' results were filed."
+        return reply
     return _sync_session(client, run_id, folder, result, workspace_id)
 
 

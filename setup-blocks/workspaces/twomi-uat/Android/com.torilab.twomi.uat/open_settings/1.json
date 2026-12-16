@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "name": "open_settings",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Account > More options (menu: User Settings, Verification Badge, Help Centre) > User Settings. View only: FaceID and Notification switches, Delete Account and Log out are off limits for mapping.",
+  "starts_from": "Account page (open_account).",
+  "ends_on": "User Settings, scrolled to the top (USER INFORMATION, Password & Security, Personal information, Language, FaceID, Notification; further down Subscriptions, Verification Badge, Tickets, Creator Earnings, linked accounts, Privacy Policy, Terms of Use, Delete Account, Log out).",
+  "ends_on_text": "USER INFORMATION",
+  "after": "open_account",
+  "params": [],
+  "controls": [
+    "Back",
+    "Password & Security",
+    "Personal information",
+    "Language",
+    "FaceID",
+    "Notification"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_more",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "More options"
+      },
+      "wait_text": "User Settings",
+      "timeout_ms": 8000
+    },
+    {
+      "id": "tap_user_settings",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "User Settings"
+      },
+      "wait_text": "USER INFORMATION",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "e97f7103f7cb037909b86f5355713a13a184d1d718469f35b2328d83e107be2c",
+  "saved_at": "2026-12-16T14:53:29+00:00"
+}

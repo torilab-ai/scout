@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "name": "open_create_tab",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps the Create tab. Create opens full screen on the Live TV Show tab (see NOTES). Upload Video asks for camera and microphone permission and opens the camera recorder.",
+  "starts_from": "Signed in, any screen with the bottom tabs.",
+  "ends_on": "The Create screen, Live TV Show tab (Your drafts, Set up a new TV show; Upload Video / Live TV Show / Generate Video tabs at the bottom). No bottom app tabs here; Back or Close returns to the tab it came from.",
+  "ends_on_text": "Your drafts",
+  "after": "",
+  "params": [],
+  "controls": [
+    "Back",
+    "Set up a new TV show",
+    "Upload Video",
+    "Live TV Show",
+    "Generate Video"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_create",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Create"
+      },
+      "wait_text": "Your drafts",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "a1c6e631dbb112718480cf106015b66c4256d8aefe8a496e395dbb4167ae00b6",
+  "saved_at": "2026-12-16T14:51:52+00:00"
+}

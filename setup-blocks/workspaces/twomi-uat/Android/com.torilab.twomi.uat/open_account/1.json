@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "name": "open_account",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps the Account tab unless it is already open (on Account the Account tab is missing from the tree; 1.22.0). The profile tabs (Video, Shows, Favourites, Liked, Exclusive content) switch inline on this page. See plans is refused by Scout's purchase guard when allow_purchase is false.",
+  "starts_from": "Signed in, any screen with the bottom tabs (Account included).",
+  "ends_on": "Account page of the signed-in profile (username switcher at the top, More options, Follower/Following counts, Edit, Call, See plans, Video/Shows/Favourites/Liked/Exclusive content tabs).",
+  "ends_on_text": "Following",
+  "after": "",
+  "params": [],
+  "controls": [
+    "More options",
+    "Write your bio",
+    "Edit",
+    "Call",
+    "See plans",
+    "Shows",
+    "Favourites",
+    "Liked",
+    "Exclusive content",
+    "Home",
+    "Buddies",
+    "Create",
+    "Inbox"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_account",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Account"
+      },
+      "optional": true,
+      "timeout_ms": 3000,
+      "wait_text": "Following"
+    },
+    {
+      "id": "on_account",
+      "operation": "REQUIRE",
+      "package": "com.torilab.twomi.uat",
+      "require_text": "Following",
+      "reason": "Account page did not open.",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "149f123ac4eb6bcbf8f0a05d3d2c06176166e8db303167db6717c037acbe85e0",
+  "saved_at": "2026-12-16T14:51:52+00:00"
+}

@@ -83,8 +83,17 @@ mobile testing workflow for this repository.
   proves with an exact-text or `control_state` checkpoint seen in that run (`mark_generated_case_explored`, keeping
   every acceptance criterion covered), and keep only visual ones described. For a session that already
   ended, use `record_session_on_case`. When a saved case cannot be run, say why with
-  `record_not_run_reason`; never leave it unexplained. Use `mobile_batch` for repetitive steps such as swiping until a text
-  appears.
+  `record_not_run_reason`; never leave it unexplained. Reach a case's first step with `mobile_block` (a saved setup
+  block, replayed inside the session with no model choosing steps) rather than tapping through the route; if it stops,
+  carry on from that screen yourself. Use `mobile_batch` for repetitive steps such as swiping until a text
+  appears, and save a route that keeps repeating across cases as a setup block.
+- Save what you walk, for everyone: after each case that got through, its path (`draft_typed_path` then
+  `mark_generated_case_explored`) goes on the saved case; a route several cases share becomes a setup block, smoke
+  tested and committed; and what the run taught about the app (screens, waits, builds, gaps) goes into that app's
+  `NOTES.md` beside that app's blocks, which `list_setup_blocks` returns. Read those notes before driving. Save a
+  route you just walked in one batch with `mobile_batch` `save_as`. Blocks, notes, actors and pinned accounts belong to
+  one dashboard workspace: pass `workspace_id` (driver sessions take their cases' workspace), and never use or copy
+  another project's.
 - Use `run_mobile_test_from_prompt` (Jev chooses the actions) only when the user
   asks for an unattended prompt run. Pass the selected `platform`, `package`,
   `serial`, a concise goal, and a bounded `max_steps`, ground steps in observed

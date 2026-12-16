@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "name": "open_home",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps the Home tab unless Home is already open (on Home the Home tab is missing from the tree); if Home was on its Live TV show tab (\"Hot now\"), taps Short videos. The feed's first video varies. A 'Swipe up for more avatars' tip can cover the feed once; Scout's driver refuses taps under it until a swipe up.",
+  "starts_from": "Signed in, any screen with the bottom tabs (Home included).",
+  "ends_on": "Home, Short videos feed (Search, Ticket Balance, Live TV show tab, the video's Like/Comments/Share rail).",
+  "ends_on_text": "Short videos",
+  "after": "",
+  "params": [],
+  "controls": [
+    "Search",
+    "Ticket Balance 99",
+    "Live TV show",
+    "Comments",
+    "Like",
+    "Share",
+    "Follow",
+    "Call",
+    "Buddies",
+    "Create",
+    "Inbox",
+    "Account"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_home",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Home"
+      },
+      "optional": true,
+      "timeout_ms": 3000,
+      "wait_text": "Short videos"
+    },
+    {
+      "id": "to_feed",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Short videos"
+      },
+      "optional": true,
+      "only_if_text": "Hot now",
+      "timeout_ms": 3000
+    },
+    {
+      "id": "on_home",
+      "operation": "REQUIRE",
+      "package": "com.torilab.twomi.uat",
+      "require_text": "Short videos",
+      "reason": "Home (Short videos) did not open.",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 2,
+  "fingerprint": "f9f175cad18412559782bff703e455c2fe65fe58b6cc0dedf69acd967f16b6ed",
+  "saved_at": "2026-12-16T14:51:52+00:00"
+}

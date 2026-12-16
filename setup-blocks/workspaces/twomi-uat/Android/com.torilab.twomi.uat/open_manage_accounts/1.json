@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "name": "open_manage_accounts",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps Manage accounts. View only: Delete removes a profile and Account visibility toggles it. Back returns to Account (the sheet closes).",
+  "starts_from": "\"Switch account profile\" sheet (open_account_switcher).",
+  "ends_on": "Manage accounts (one card per extra profile: Created date, counts, Account visibility, Delete).",
+  "ends_on_text": "Created",
+  "after": "open_account_switcher",
+  "params": [],
+  "controls": [
+    "Back",
+    "Account visibility",
+    "Delete"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_manage",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Manage accounts"
+      },
+      "wait_text": "Created",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "8ed3070170b065221f8fbe6528fb2e623e23542fbfc5024a5aad8e48b86c067c",
+  "saved_at": "2026-12-16T14:53:29+00:00"
+}

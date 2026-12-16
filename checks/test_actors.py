@@ -216,6 +216,7 @@ class ToolTest(unittest.TestCase):
         client = SimpleNamespace(request=lambda path: saved)
         with patch.object(mcp_server, 'load_local_env'), patch.object(mcp_server, '_library_dashboard', return_value=client), \
                 patch.object(mcp_server, '_suite_cases', return_value=saved), patch.object(actors, 'accounts', return_value={'creator': ['qa_one']}), \
+                patch.object(actors, '_scoped', lambda path: path.parent / 'workspaces' / 'twomi-uat' / path.name), \
                 patch.dict(os.environ, {'SCOUT_UAT_DB_URL': '', 'SCOUT_ACCOUNT_CREATOR_EMAIL': '', 'JEV_ACCOUNT_CREATOR_EMAIL': ''}):
             report = mcp_server.check_before_run('00000000-0000-4000-8000-000000000001', 'P', 'S', 'Android')
         self.assertEqual(report['counts'], {'ready': 1, 'check_on_phone': 1, 'needs_fix': 0})

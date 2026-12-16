@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "name": "open_bio_editor",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps Write your bio. Only profiles without a bio show this control. View only: Cancel closes the sheet.",
+  "starts_from": "Account page of a profile with no bio yet (open_account).",
+  "ends_on": "\"Write your bio\" sheet (bio field, n/200, Cancel, Save disabled).",
+  "ends_on_text": "/200",
+  "after": "open_account",
+  "params": [],
+  "controls": [
+    "Close sheet",
+    "Cancel",
+    "Save"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_bio",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Write your bio"
+      },
+      "wait_text": "/200",
+      "timeout_ms": 8000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "4c3affd55e600fd8a9248721353d431e718325e2088eba56e45d38d13abef167",
+  "saved_at": "2026-12-16T14:53:29+00:00"
+}

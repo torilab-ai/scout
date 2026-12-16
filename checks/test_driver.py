@@ -1,6 +1,8 @@
 """Driver-mode contract checks with synthetic screens and a fake device; no connected device or model is used."""
 import hashlib
 import json
+from scout_mobile import execution_runtime
+import time
 import os
 import tempfile
 import unittest
@@ -68,7 +70,9 @@ class FakeDevice:
     def installed(self, package):return package == PACKAGE
     def launch(self, package):self.calls.append(('launch', package))
     def wait_for_content(self, timeout=20):return self.current
-    def wait_for_change(self, previous, timeout=4):return self.current
+    def wait_for_change(self, previous, timeout=4, until_text=None, **kwargs):
+        self.last_wait_timings = {'text_found': bool(until_text) and until_text.casefold() in self.current.text.casefold()}
+        return self.current
     def tap(self, target, screen=None):self._advance('tap', target)
     def long_press(self, target, screen, hold_ms):self._advance('long_press', target, hold_ms)
     def type_text(self, target, value):self._advance('type_text', target, value)
@@ -973,6 +977,219 @@ class DriverTests(unittest.TestCase):
 
     def test_unknown_session_and_ended_session(self):
         self.assertEqual(driver.call('dmissing', 'snapshot', 'snapshot')['error']['code'], 'SESSION_NOT_FOUND')
+
+
+class DriverBlockTests(DriverTests.__bases__[0]):
+    """A setup block replayed inside a driver session (synthetic device)."""
+    setUp = DriverTests.setUp
+    end_all = DriverTests.end_all
+    start = DriverTests.start
+
+    def save(self, name, actions, after='', ends='Step 1 of 3', params=None):
+        from scout_mobile import setup_blocks
+        setup_blocks.save({'name': name, 'platform': 'Android', 'package': PACKAGE, 'starts_from': 'anywhere', 'ends_on': 'there',
+                           'ends_on_text': ends, 'after': after, 'params': params or [], 'actions': actions}, 0)
+
+    def tap(self, i, label, **extra):
+        return {'id': i, 'operation': 'TAP', 'package': PACKAGE, 'selector': {'text': label}, **extra}
+
+    @staticmethod
+    def xml_screen(*labels, text=''):
+        """A screen whose hierarchy holds real clickable nodes, so typed selectors resolve as on a device."""
+        base = screen(*[button(label, bounds=(0, 100 * i, 500, 100 * i + 80)) for i, label in enumerate(labels)], text=text)
+        nodes = ''.join(f'<node class="android.widget.Button" text="{label}" clickable="true" enabled="true" bounds="[0,{100 * i}][500,{100 * i + 80}]"/>'
+                        for i, label in enumerate(labels))
+        return Screen(f'<hierarchy>{nodes}</hierarchy>', base.elements, base.text, base.fingerprint + str(len(labels)), 1080, 2400)
+
+    def blocks_dir(self):
+        folder = self.root / 'blocks'
+        patcher = patch.dict(os.environ, {'SCOUT_BLOCKS_DIR': str(folder)});patcher.start();self.addCleanup(patcher.stop)
+
+    def test_block_replays_its_chain_in_the_session_and_reports_the_end_screen(self):
+        self.blocks_dir()
+        self.save('open', [self.tap('account', 'Account'), self.tap('skip', 'Close', optional=True, timeout_ms=200)], ends='Create')
+        self.save('step1', [self.tap('create', 'Create')], after='open')
+        reply, fake = self.start(self.xml_screen('Account'))
+        fake.queue = [self.xml_screen('Create'), self.xml_screen('Next', text='Step 1 of 3')]
+        session = reply['data']['session_id']
+        done = driver.call(session, 'block', 'block', 'step1')['data']
+        self.assertEqual((done['status'], done['chain'], done['replayed'], done['total']), ('Passed', ['open', 'step1'], 3, 3), done.get('stopped'))
+        self.assertTrue(done['reached_end_screen'])
+        self.assertIn('Next', [node.get('label') for node in done['snapshot']['elements']])
+        ended = driver.end(session)['data']
+        trace = json.loads((self.root / 'runner-output' / ended['run_id'] / 'trace.json').read_text())
+        steps = trace if isinstance(trace, list) else trace.get('steps') or trace.get('history')
+        self.assertEqual([s.get('block') for s in steps if s.get('action_id')], ['open', 'open', 'step1'])
+        self.assertTrue(any(s.get('operation') == 'BLOCK' and s.get('status') == 'Passed' for s in steps))
+        path = ended['typed_path']['execution']
+        self.assertEqual([(x['operation'], x.get('block')) for x in path['actions']], [('USE_BLOCK', 'open'), ('USE_BLOCK', 'step1')])
+        self.assertIn('setup_blocks', path['required_capabilities'])
+
+    def trace_steps(self, ended):
+        trace = json.loads((self.root / 'runner-output' / ended['run_id'] / 'trace.json').read_text())
+        return trace if isinstance(trace, list) else trace.get('steps') or trace.get('history')
+
+    def test_resume_starts_after_the_furthest_block_already_on_screen(self):
+        self.blocks_dir()
+        self.save('open', [self.tap('account', 'Account', when={'param': 'style', 'not_equals': ['Other']})], ends='Create', params=[{'name': 'style', 'default': 'Anime'}])
+        self.save('step1', [self.tap('create', 'Create')], after='open')
+        reply, fake = self.start(self.xml_screen('Account'))
+        fake.queue = [self.xml_screen('Create'), self.xml_screen('Next', text='Step 1 of 3')]
+        first = driver.call(reply['data']['session_id'], 'block', 'block', 'step1')['data']
+        self.assertEqual((first['status'], first['replayed']), ('Passed', 2))
+        driver.end(reply['data']['session_id'])
+        # The next case finds the app where the first block ended: only step1 is replayed.
+        reply, fake = self.start(self.xml_screen('Create'))
+        fake.queue = [self.xml_screen('Next', text='Step 1 of 3')]
+        again = driver.call(reply['data']['session_id'], 'block', 'block', 'step1', None, None, '', True)['data']
+        self.assertEqual((again['status'], again['replayed'], again['resumed_after']), ('Passed', 1, 'open'))
+        self.assertIn('Changes made by hand', again['note'])
+        driver.end(reply['data']['session_id'])
+        # Other params than the last replay: nothing is skipped.
+        reply, fake = self.start(self.xml_screen('Create'))
+        fake.queue = [self.xml_screen('Next', text='Step 1 of 3')]
+        other = driver.call(reply['data']['session_id'], 'block', 'block', 'step1', {'open': {'style': 'Chibi'}}, None, '', True)
+        self.assertNotIn('resumed_after', other.get('data') or {})
+
+    def test_a_stopped_replay_keeps_the_finished_blocks_for_resume(self):
+        self.blocks_dir()
+        self.save('open', [self.tap('account', 'Account')], ends='Create')
+        self.save('step1', [self.tap('create', 'Create'), self.tap('next', 'Next')], after='open')
+        reply, fake = self.start(self.xml_screen('Account'))
+        fake.queue = [self.xml_screen('Create'), self.xml_screen('Create')]  # 'Next' never shows: step1 stops
+        first = driver.call(reply['data']['session_id'], 'block', 'block', 'step1')['data']
+        self.assertEqual(first['status'], 'Stopped')
+        driver.end(reply['data']['session_id'])
+        reply, fake = self.start(self.xml_screen('Create'))
+        fake.queue = [self.xml_screen('Next'), self.xml_screen('Done', text='Step 1 of 3')]
+        again = driver.call(reply['data']['session_id'], 'block', 'block', 'step1', None, None, '', True)['data']
+        self.assertEqual(again.get('resumed_after'), 'open')
+
+    def test_a_session_replays_many_blocks(self):
+        from scout_mobile import setup_blocks
+        self.blocks_dir()
+        setup_blocks.save({'name': 'open_next', 'platform': 'Android', 'package': PACKAGE, 'starts_from': 'any', 'ends_on': 'Next', 'ends_on_text': 'Next',
+                           'after': '', 'params': [], 'actions': [{'id': 'next', 'operation': 'TAP', 'package': PACKAGE, 'selector': {'text': 'Next'}}]}, 0)
+        reply, fake = self.start(self.xml_screen('Next'))
+        session = reply['data']['session_id']
+        for _ in range(12):
+            self.assertEqual(driver.call(session, 'block', 'block', 'open_next')['data']['status'], 'Passed')
+        with patch.object(driver, 'MAX_BLOCKS', 12):
+            refused = driver.call(session, 'block', 'block', 'open_next')['error']
+        self.assertEqual((refused['code'], refused['suggestion']), ('ACTION_LIMIT', 'End this session and start a new one.'))
+
+    def test_a_batch_saved_as_a_block_replays_for_the_next_tester(self):
+        from scout_mobile import setup_blocks
+        self.blocks_dir()
+        reply, fake = self.start(self.xml_screen('Account'))
+        fake.queue = [self.xml_screen('Create'), self.xml_screen('Next', text='Step 1 of 3')]
+        session = reply['data']['session_id']
+        steps = [{'op': 'tap', 'label': 'Account', 'wait_text': 'Create'}, {'op': 'read'}, {'op': 'tap', 'label': 'Create', 'wait_text': 'Step 1 of 3'}]
+        done = driver.call(session, 'batch', 'batch', steps, None, {'name': 'open_create'})['data']
+        self.assertEqual(done['saved_block']['name'], 'open_create', done.get('save_error'))
+        block = setup_blocks.load('Android', PACKAGE, 'open_create')
+        self.assertEqual([(a['operation'], a['selector']['text']) for a in block['actions']], [('TAP', 'Account'), ('TAP', 'Create')])
+        self.assertEqual(block['ends_on_text'], 'Step 1 of 3')
+        again = driver.call(session, 'batch', 'batch', [{'op': 'tap', 'label': 'Next'}], None, {'name': 'open_create', 'ends_on_text': 'Step 1 of 3'})['data']
+        self.assertIn('already exists', again['save_error'])
+        driver.end(session)
+        reply, fake = self.start(self.xml_screen('Account'), serial='fake-2')
+        fake.queue = [self.xml_screen('Create'), self.xml_screen('Next', text='Step 1 of 3')]
+        replayed = driver.call(reply['data']['session_id'], 'block', 'block', 'open_create')['data']
+        self.assertEqual((replayed['status'], replayed['replayed']), ('Passed', 2))
+
+    def test_save_as_refuses_credentials_and_a_batch_that_stopped(self):
+        self.blocks_dir()
+        reply, fake = self.start(self.xml_screen('Account'))
+        session = reply['data']['session_id']
+        refused = driver.call(session, 'batch', 'batch', [{'op': 'type', 'label': 'Email', 'credential': 'email'}], None, {'name': 'login'})
+        self.assertIn('credentials', refused['error']['message'])
+        stopped = driver.call(session, 'batch', 'batch', [{'op': 'tap', 'label': 'Account', 'expect_text': 'Nowhere', 'expect_ms': 0}], None, {'name': 'x'})['data']
+        self.assertIn('did not run to its end', stopped['save_error'])
+
+    def test_a_route_run_in_two_sessions_is_suggested_for_saving(self):
+        self.blocks_dir()
+        steps = [{'op': 'tap', 'label': 'Account'}, {'op': 'tap', 'label': 'Create'}, {'op': 'tap', 'label': 'Next'}]
+        replies = []
+        for serial in ('fake-1', 'fake-2'):
+            reply, fake = self.start(self.xml_screen('Account', 'Create', 'Next'), serial=serial)
+            replies.append(driver.call(reply['data']['session_id'], 'batch', 'batch', steps)['data'])
+            driver.end(reply['data']['session_id'])
+        self.assertNotIn('suggest_save', replies[0])
+        self.assertIn('2 sessions', replies[1]['suggest_save'])
+
+    def test_an_optional_step_with_only_if_text_is_skipped_at_once(self):
+        self.blocks_dir()
+        self.save('step1', [self.tap('skip', 'Close', optional=True, timeout_ms=10000, only_if_text='Step 2 of 3'), self.tap('create', 'Create')])
+        reply, fake = self.start(self.xml_screen('Create', text='Step 1 of 3'))
+        started = time.monotonic()
+        done = driver.call(reply['data']['session_id'], 'block', 'block', 'step1')['data']
+        self.assertLess(time.monotonic() - started, 1.5)
+        self.assertEqual(done['status'], 'Passed', done.get('stopped'))
+        steps = self.trace_steps(driver.end(reply['data']['session_id'])['data'])
+        self.assertEqual([s.get('skip_reason') for s in steps if s.get('skipped')], ['only_if_text absent'])
+        with self.assertRaisesRegex(Exception, 'only_if_text needs optional'):
+            self.save('bad', [self.tap('x', 'Close', only_if_text='Step 2 of 3')])
+
+    def test_a_replay_moves_on_once_the_next_control_is_on_the_changed_screen(self):
+        self.blocks_dir()
+        self.save('step1', [self.tap('account', 'Account'), self.tap('create', 'Create')])
+        reply, fake = self.start(self.xml_screen('Account'))
+        fake.settle_budget_seconds = 3
+        fake.queue = [self.xml_screen('Create', text='Step 1 of 3')]
+        started = time.monotonic()
+        done = driver.call(reply['data']['session_id'], 'block', 'block', 'step1')['data']
+        self.assertEqual(done['status'], 'Passed', done.get('stopped'))
+        steps = self.trace_steps(driver.end(reply['data']['session_id'])['data'])
+        first = next(s for s in steps if s.get('action_id') == 'step1.account')
+        self.assertEqual(first['timings_ms']['settled'], 'next_ready')
+        self.assertLess(first['timings_ms']['settle_ms'], 500)  # not the 3 s settle budget
+
+    def test_batch_read_returns_a_passing_screens_text_and_expect_text_stops_on_a_surprise(self):
+        reply, fake = self.start(screen(button('Edit'), text='Story one'))
+        session = reply['data']['session_id']
+        fake.queue = [screen(button('Try again'), text='Story two · Try again')]
+        done = driver.call(session, 'batch', 'batch', [{'op': 'read', 'label': 'before'}, {'op': 'tap', 'label': 'Edit'}, {'op': 'read'}])['data']
+        self.assertEqual([r.get('text') for r in done['results'] if r['op'] == 'read'], ['Story one', 'Story two · Try again'])
+        self.assertEqual(done['results'][0]['label'], 'before')
+        taps = len([c for c in fake.calls if c[0] == 'tap'])
+        stopped = driver.call(session, 'batch', 'batch', [{'op': 'tap', 'label': 'Try again', 'expect_text': 'Step 3 of 3', 'expect_ms': 0}, {'op': 'back'}])['data']
+        self.assertEqual((stopped['stopped'], stopped['completed']), ('expect_text', 1))
+        self.assertEqual(stopped['results'][0]['code'], 'NOT_EXPECTED_SCREEN')
+        self.assertEqual(len([c for c in fake.calls if c[0] in ('tap', 'back')]), taps)  # nothing was sent
+
+    def test_an_optional_step_stops_waiting_once_the_screen_is_still(self):
+        self.blocks_dir()
+        self.save('step1', [self.tap('skip', 'Close', optional=True, timeout_ms=10000), self.tap('create', 'Create')])
+        reply, fake = self.start(self.xml_screen('Create', text='Step 1 of 3'))
+        started = time.monotonic()
+        with patch.object(execution_runtime, 'OPTIONAL_QUIET_SECONDS', 0.3):
+            done = driver.call(reply['data']['session_id'], 'block', 'block', 'step1')['data']
+        self.assertLess(time.monotonic() - started, 5)  # not the 10 s timeout
+        self.assertEqual(done['status'], 'Passed', done.get('stopped'))
+
+    def test_a_stopped_block_hands_the_screen_back_to_the_host_and_the_session_goes_on(self):
+        self.blocks_dir()
+        self.save('step1', [self.tap('create', 'Create')])
+        reply, fake = self.start(self.xml_screen('Somewhere else'))
+        session = reply['data']['session_id']
+        done = driver.call(session, 'block', 'block', 'step1')['data']
+        self.assertEqual(done['status'], 'Stopped')
+        self.assertEqual(done['stopped']['action_id'], 'step1.create')
+        self.assertIn('Carry on', done['next'])
+        self.assertTrue(driver.call(session, 'snapshot', 'snapshot')['ok'])
+
+    def test_block_arguments_are_checked_before_the_device_is_touched(self):
+        self.blocks_dir()
+        self.save('step1', [{'id': 'who', 'operation': 'REQUIRE', 'package': PACKAGE, 'require_account': True, 'reason': 'Right account.', 'timeout_ms': 200}])
+        reply, fake = self.start(self.xml_screen('Account'))
+        session = reply['data']['session_id']
+        calls = len(fake.calls)
+        self.assertEqual(driver.call(session, 'block', 'block', 'nope')['error']['code'], 'INVALID_ARGS')
+        self.assertIn('account_username', driver.call(session, 'block', 'block', 'step1')['error']['message'])
+        self.assertEqual(len(fake.calls), calls)
+        batch = driver.call(session, 'batch', 'batch', [{'op': 'block', 'name': 'step1', 'account_username': 'someone_else'}])
+        self.assertEqual(batch['data']['results'][0]['status'], 'Stopped')
 
 
 class SavedRunPromptAccountTests(unittest.TestCase):

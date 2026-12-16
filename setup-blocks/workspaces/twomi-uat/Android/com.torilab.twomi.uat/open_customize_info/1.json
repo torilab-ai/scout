@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "name": "open_customize_info",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "INFO is the tab Customize opens on; taps INFO only when another tab is showing (the selected tab is missing from the tree). View only.",
+  "starts_from": "Customize (open_customize), any of its tabs.",
+  "ends_on": "Customize > INFO tab (Name, Username, gender, About him/her, Relationship to you, Personality, Save).",
+  "ends_on_text": "Relationship to you",
+  "after": "open_customize",
+  "params": [],
+  "controls": [
+    "Back",
+    "More options",
+    "OUTFIT",
+    "VOICE",
+    "Male",
+    "Female",
+    "Non-binary",
+    "Relationship to you",
+    "Personality",
+    "Save"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_info",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "INFO"
+      },
+      "optional": true,
+      "timeout_ms": 2000,
+      "wait_text": "Relationship to you"
+    },
+    {
+      "id": "on_info",
+      "operation": "REQUIRE",
+      "package": "com.torilab.twomi.uat",
+      "require_text": "Relationship to you",
+      "reason": "Customize INFO tab did not show.",
+      "timeout_ms": 8000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "6ec38b4a2811c22e52dfbfa917abd444ae3899263a9f5f528ae7714f44d0ed96",
+  "saved_at": "2026-12-16T14:54:12+00:00"
+}

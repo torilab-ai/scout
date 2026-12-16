@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "name": "open_chat",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps the {{avatar}} conversation row. The chat first shows \"We're connecting you to <avatar>. Please wait…\" for about 5 s. Opening a chat can make the avatar send a new greeting (seen on Sora, 2026-12-16). View only: never send, never tap Camera/Call. Use an avatar name that is unique in the list (hilarious_dog has 3 x Mio).",
+  "starts_from": "Inbox, Conversations (open_inbox).",
+  "ends_on": "The chat with {{avatar}} (message list, Ask anything… field, Microphone, Camera, Show messages, Avatar voice, More options).",
+  "ends_on_text": "Ask anything",
+  "after": "open_inbox",
+  "params": [
+    {
+      "name": "avatar",
+      "description": "Conversation row label (avatar name) in Inbox; must be unique in the list.",
+      "default": "Sora",
+      "choices": []
+    }
+  ],
+  "controls": [
+    "Back",
+    "Hide captions",
+    "Show messages",
+    "Microphone",
+    "Camera",
+    "Ask anything…",
+    "Avatar voice",
+    "More options"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_conversation",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "{{avatar}}"
+      },
+      "wait_text": "Ask anything",
+      "timeout_ms": 20000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "389289158773598cacdcbf1e384b4a5e3659711d15e1eb29f5ab3a6dfdff8a79",
+  "saved_at": "2026-12-16T14:53:29+00:00"
+}

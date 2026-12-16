@@ -20,6 +20,8 @@ from .safety import SWIPE_INSTRUCTION
 SUPPORTED = {'com.torilab.twomi.uat'}
 CHUNK = 10  # The database lookup takes at most this many usernames at once (actors.MAX_ACCOUNTS).
 SIGNED_OUT_TEXT = 'Log in and start enjoying'
+NEW_LOGIN_TEXT = 'We Detected a New Login'  # signed in on another phone, or after a reinstall
+AGREEMENT_TEXT = 'User Agreement and Consent'  # a fresh install's first screen
 # After one of these, a case may have left another account, or none, selected.
 CHANGES_ACCOUNT = re.compile(r'\b(?:log ?out|log ?in|sign ?out|sign ?in|switch|manage accounts|delete account|create avatar|to life)\b', re.I)
 
@@ -70,7 +72,17 @@ class Switcher:
         return SIGNED_OUT_TEXT in data['text'] and self.ref(data, 'Login') is not None
 
     def on_account(self, data: dict[str, Any]) -> bool:
-        return self.signed_out(data) or (self.ref(data, 'Switch') is not None and self.ref(data, 'More options') is not None)
+        return self.signed_out(data) or (self.ref(data, 'More options') is not None and self.switch_ref(data) is not None)
+
+    def switch_ref(self, data: dict[str, Any]) -> str | None:
+        """What opens the account list on one's own Account page: a "Switch" button (up to 1.21), or from 1.22 the
+        username at the top (shown first, with Edit on the page)."""
+        if (ref := self.ref(data, 'Switch')) is not None:
+            return ref
+        texts = words(data)
+        if texts and self.ref(data, 'Edit') is not None and (ref := self.ref(data, texts[0])) is not None:
+            return ref
+        return None
 
     @staticmethod
     def permission_deny(data: dict[str, Any]) -> str | None:
@@ -91,10 +103,23 @@ class Switcher:
         backs = 0
         for _ in range(8):
             data = self.until(lambda item: self.on_account(item) or self.permission_deny(item) is not None or self.elsewhere(item)
+                              or NEW_LOGIN_TEXT in item['text'] or AGREEMENT_TEXT in item['text']
                               or any(self.ref(item, label) for label in ('Account', 'Close', 'Close sheet')),
                               15, 'The app did not show its Account tab.')
             if self.on_account(data):
                 return data
+            # Signed in on another phone (or after a reinstall): the app asks to log in again. OK leaves it signed out.
+            if NEW_LOGIN_TEXT in data['text'] and self.ref(data, 'OK'):
+                self.tap(data, 'OK')
+                continue
+            # A fresh install opens on the app's own user agreement. Accept it only while consent is allowed.
+            if AGREEMENT_TEXT in data['text'] and self.ref(data, 'I Agree'):
+                if not self.session.agent.config.allow_consent:
+                    raise SwitchFailed('The app shows its user agreement and consent is not allowed for this run.')
+                self.tap(data, 'I Agree')
+                self.tap(self.until(lambda item: self.ref(item, 'Start') and any(e.get('label') == 'Start' and 'TAP' in e['actions'] for e in item['elements']),
+                                    8, 'Start did not become available after I Agree.'), 'Start')
+                continue
             # A case can leave a system permission dialog (microphone, photos) over the app. Denying grants nothing.
             if (deny := self.permission_deny(data)) is not None:
                 self.session.tap(deny)
@@ -130,7 +155,11 @@ class Switcher:
 
     def pick_from_list(self, username: str) -> bool:
         """Choose the account in the app's Switch list, when it is under the login already signed in."""
-        self.tap(self.session.snapshot(), 'Switch')
+        data = self.session.snapshot()
+        ref = self.switch_ref(data)
+        if ref is None:
+            raise SwitchFailed('Nothing on the Account page opens the account list.')
+        self.session.tap(ref)
         try:
             data = self.until(lambda item: 'Manage accounts' in words(item) and any(word.endswith('Followers') for word in words(item)), 8, '')
         except SwitchFailed:

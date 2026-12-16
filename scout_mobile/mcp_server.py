@@ -41,6 +41,30 @@ from .capabilities import capabilities, diagnose
 
 from . import account_switch, actors, batch, dashboard_runtime, library_sessions, project_report, setup_blocks, skill_import, ticket_contracts, uat_accounts
 mcp = FastMCP(PRODUCT_NAME, instructions=skill_import.INSTRUCTIONS)
+_register_tool = mcp.tool
+
+
+def _workspace_scoped_tool(*args: Any, **kwargs: Any):
+    """Every tool that takes workspace_id runs inside that workspace (scope.py): its setup blocks, actors and pinned
+    accounts are that workspace's own, never another project's."""
+    import functools
+    import inspect
+    from . import scope
+    register = _register_tool(*args, **kwargs)
+    def decorate(fn):
+        signature = inspect.signature(fn)
+        if 'workspace_id' not in signature.parameters:
+            return register(fn)
+        @functools.wraps(fn)
+        def scoped(*call_args: Any, **call_kwargs: Any):
+            bound = signature.bind_partial(*call_args, **call_kwargs)
+            with scope.using(str(bound.arguments.get('workspace_id') or '')):
+                return fn(*call_args, **call_kwargs)
+        return register(scoped)
+    return decorate
+
+
+mcp.tool = _workspace_scoped_tool
 CASE_FIELDS = ("id", "revision", "goal", "steps", "expected")
 from .evidence import inventory as evidence_inventory, allowed as evidence_allowed
 EVIDENCE_FILES = {"result.json", "trace.json", "jev-output.json", "run-verification.json", "sandbox.json", "execution-evidence.json", "design-comparison.json"}
@@ -873,7 +897,7 @@ def draft_typed_path(exploration_run_id: str, texts: list[str] | None = None) ->
 
 
 @mcp.tool()
-def save_setup_block(block: dict[str, Any], expected_revision: int = 0) -> dict[str, Any]:
+def save_setup_block(block: dict[str, Any], expected_revision: int = 0, workspace_id: str = '') -> dict[str, Any]:
     """Save a reusable setup block: a named typed-action sequence for one app (package) and platform that saved cases
     start from with {"id":"setup","operation":"USE_BLOCK","package":<package>,"block":<name>,"params":{...}} in their
     execution actions. block = {name, platform, package, starts_from, ends_on, description, params:[{name, description, default?, choices?}],
@@ -892,17 +916,24 @@ def save_setup_block(block: dict[str, Any], expected_revision: int = 0) -> dict[
 
 
 @mcp.tool()
-def list_setup_blocks(package: str | None = None, platform: Literal['Android', 'iOS'] | None = None, query: str | None = None) -> dict[str, Any]:
+def list_setup_blocks(package: str | None = None, platform: Literal['Android', 'iOS'] | None = None, query: str | None = None, workspace_id: str = '') -> dict[str, Any]:
     """List the setup blocks in this checkout's setup-blocks folder (shared through git), latest revision of each:
     name, starts_from, ends_on, params, revision, fingerprint and action count. Filter by app package, platform, or
     query (text in the name, description, starts_from or ends_on, e.g. "Step 3"). Check here before exploring a path
-    to a screen: chain blocks whose ends_on matches the next block's starts_from. Never executes."""
-    return {'blocks': setup_blocks.list_blocks(platform, package, query)}
+    to a screen: chain blocks whose ends_on matches the next block's starts_from. With a package, `app_notes` is that
+    app's NOTES.md beside its blocks: what earlier runs learned about its screens, waits and builds (read it before
+    driving the app, and add what your run teaches). Never executes."""
+    reply: dict[str, Any] = {'blocks': setup_blocks.list_blocks(platform, package, query)}
+    if package:
+        notes = [setup_blocks.store() / plat / package / 'NOTES.md' for plat in ([platform] if platform else ['Android', 'iOS'])]
+        found = [path for path in notes if path.is_file()]
+        if found:reply['app_notes'] = found[0].read_text()[:20000]
+    return reply
 
 
 @mcp.tool()
 def get_setup_block(name: str, package: str, platform: Literal['Android', 'iOS'] = 'Android', revision: int | None = None,
-                    params: dict[str, str] | None = None) -> dict[str, Any]:
+                    params: dict[str, str] | None = None, workspace_id: str = '') -> dict[str, Any]:
     """Read a setup block, its latest revision unless revision is given (a run records the revision it used). Pass
     params to preview the actions a case using those params would run, with their expanded IDs. Never executes."""
     block = setup_blocks.load(platform, package, name, revision)
@@ -941,7 +972,7 @@ def _block_run_case(name: str, package: str, platform: str, params: dict[str, di
 @mcp.tool()
 def run_setup_block(name: str, package: str, serial: str, platform: Literal['Android', 'iOS'] = 'Android',
                     params: dict[str, dict[str, str]] | None = None, shared_params: dict[str, str] | None = None,
-                    account_username: str = '', project: str = 'Setup blocks', dry_run: bool = False) -> dict[str, Any]:
+                    account_username: str = '', project: str = 'Setup blocks', dry_run: bool = False, workspace_id: str = '') -> dict[str, Any]:
     """Run one setup block on a device as a smoke test, after the blocks its `after` chain needs, and check that the
     block's ends_on_text is visible at the end: Passed means the saved path still reaches its screen, Failed or Blocked
     names the action that broke (its ID is <block>.<action>). params maps a block name to its params; shared_params
@@ -960,7 +991,7 @@ def run_setup_block(name: str, package: str, serial: str, platform: Literal['And
 
 @mcp.tool()
 def draft_setup_block(exploration_run_id: str, name: str, description: str = '', texts: list[str] | None = None,
-                      params: dict[str, str] | None = None, first_step: int | None = None, last_step: int | None = None) -> dict[str, Any]:
+                      params: dict[str, str] | None = None, first_step: int | None = None, last_step: int | None = None, workspace_id: str = '') -> dict[str, Any]:
     """Draft a setup block from a local exploration or driver-session run, like draft_typed_path. Pass the text typed in
     the run, in order, as texts; first_step/last_step keep only that part of the run; params maps a param name to the
     value seen in the run (e.g. {"style": "Anime", "name": "Mio"}), which becomes {{style}} wherever it appears in the
@@ -1495,7 +1526,7 @@ def _account_facts(usernames: list[str]) -> tuple[dict[str, dict[str, Any]] | No
 
 
 @mcp.tool()
-def list_actors() -> dict[str, Any]:
+def list_actors(workspace_id: str = '') -> dict[str, Any]:
     """List the actors (kinds of account test cases need), the usernames this tester approved for each, and whether a
     login is saved locally. Never returns emails or passwords. The list is open: add more with save_actor.
     """
@@ -1507,7 +1538,7 @@ def list_actors() -> dict[str, Any]:
 
 
 @mcp.tool()
-def save_actor(actor: dict[str, Any], dry_run: bool = True) -> dict[str, Any]:
+def save_actor(actor: dict[str, Any], dry_run: bool = True, workspace_id: str = '') -> dict[str, Any]:
     """Add or update one actor in the shared list. Dry-run by default: show the user the result and warnings, and save
     only after they approve. First ask whether the case really needs a different account; an amount of tickets or an
     avatar style is a condition on the case, not a new actor. Fields: key, name, description, phrases (words in
@@ -1518,7 +1549,7 @@ def save_actor(actor: dict[str, Any], dry_run: bool = True) -> dict[str, Any]:
 
 
 @mcp.tool()
-def set_actor_accounts(actor: str, usernames: list[str]) -> dict[str, Any]:
+def set_actor_accounts(actor: str, usernames: list[str], workspace_id: str = '') -> dict[str, Any]:
     """Save the test accounts the user picked for an actor on this computer: the main one first, then spares. Use only
     visible usernames the user named, never an email, and never choose one for them. An empty list clears the actor.
     """
@@ -1526,7 +1557,7 @@ def set_actor_accounts(actor: str, usernames: list[str]) -> dict[str, Any]:
 
 
 @mcp.tool()
-def check_actor_accounts(actor: str, usernames: list[str] | None = None) -> dict[str, Any]:
+def check_actor_accounts(actor: str, usernames: list[str] | None = None, workspace_id: str = '') -> dict[str, Any]:
     """Check whether the approved accounts, or the usernames the user names, can play an actor. Reads the UAT database
     with one fixed read-only query and returns counts only. Saves nothing.
     """
@@ -2290,12 +2321,31 @@ def get_run_screenshot(run_id: str, filename: str) -> Image:
     return Image(data=path.read_bytes(), format="png")
 
 
+def _run_tools_in_threads() -> None:
+    """FastMCP calls a plain `def` tool on its event loop, so one slow device call held every other request (a
+    second agent's calls, pings, cancellations) until it returned. Run each one in a worker thread instead; the
+    driver's per-session locks and the device lease keep calls on one phone in order."""
+    import anyio.to_thread
+    from functools import wraps
+
+    def threaded(fn):
+        @wraps(fn)
+        async def call(**kwargs):
+            return await anyio.to_thread.run_sync(lambda: fn(**kwargs))
+        return call
+
+    for tool in mcp._tool_manager.list_tools():
+        if not tool.is_async:
+            tool.fn, tool.is_async = threaded(tool.fn), True
+
+
 def main() -> None:
     global AUTO_SYNC
     load_local_env()
     from . import driver
     AUTO_SYNC = True
     driver.on_session_end = _sync_finished
+    _run_tools_in_threads()
     mcp.run(transport="stdio")
 
 
@@ -2322,7 +2372,7 @@ def mobile_session_start(package: str, platform: Literal['Android', 'iOS', 'Web'
                          allow_purchase: bool = True, allow_delete_account: bool = True, allow_transfer: bool = True, allow_store_checkout: bool = True,
                          project: str = 'General', ticket_key: str = '', account: str = '', test_email: str = '', test_password: str = '',
                          reply_detail: Literal['full', 'changes'] = 'full', adb: str | None = None,
-                         case_ids: list[str] | None = None, guards: Literal['on', 'off'] | None = None) -> dict[str, Any]:
+                         case_ids: list[str] | None = None, guards: Literal['on', 'off'] | None = None, workspace_id: str = '') -> dict[str, Any]:
     """Start a driver-mode session, the default way to explore and verify on a device: you choose every action,
     Scout runs no model and judges each mobile_check. Holds the device lease until
     mobile_session_end (or 15 idle minutes), so no other Scout run can use the device meanwhile.
@@ -2374,11 +2424,30 @@ def mobile_session_start(package: str, platform: Literal['Android', 'iOS', 'Web'
             from .web_device import host_of, start_url
             app_id = host_of(start_url(app_id))
         covers = _covered_cases(case_ids, platform, app_id) if case_ids else None
+        workspace_id = _session_workspace(workspace_id, covers, project)
     except ValueError as exc:
         return driver.DriverError('INVALID_ARGS', str(exc)[:500], 'Read the cases with get_test_case, or start without case_ids.', retry='never').envelope('session_start')
     return driver.start(platform, (package or '').strip(), device_serial, adb_path, title, allow_consent, launch, allowed_packages, project, ticket_key, account,
                         test_email, test_password, reply_detail, covers, allow_purchase, allow_delete_account, allow_transfer,
-                        allow_store_checkout, guards or '')
+                        allow_store_checkout, guards or '', workspace_id)
+
+
+def _session_workspace(given: str, covers: list[dict[str, Any]] | None, project: str) -> str:
+    """The workspace whose blocks and accounts a driver session uses: the one named, else its cases', else the one
+    holding its project on the dashboard; '' when none can be told (scope.py then decides or refuses)."""
+    found = {case['workspace_id'] for case in covers or [] if case.get('workspace_id')}
+    if given:
+        if found and found != {given}:raise ValueError('The cases belong to another workspace than workspace_id.')
+        return given
+    if len(found) > 1:raise ValueError('The cases belong to different workspaces: start one session per workspace.')
+    if found:return found.pop()
+    if project and project not in {'General', 'Setup blocks'}:
+        try:
+            from .dashboard_client import _workspace_for
+            return _workspace_for(_library_dashboard(), project) or ''
+        except Exception:
+            return ''
+    return ''
 
 
 @mcp.tool()
@@ -2558,19 +2627,45 @@ def review_check(session_id: str, case_id: str, id: str, verdict: Literal['satis
 
 
 @mcp.tool()
-def mobile_batch(session_id: str, steps: list[dict[str, Any]], until_text: str | None = None) -> dict[str, Any]:
+def mobile_block(session_id: str, name: str, params: dict[str, dict[str, str]] | None = None, shared_params: dict[str, str] | None = None,
+                 account_username: str = '', resume: bool = False) -> dict[str, Any]:
+    """Replay a saved setup block (list_setup_blocks) inside this driver session, after the blocks its `after` chain
+    needs: Scout runs its typed actions with no model choosing steps, and every action is recorded in this session's
+    run, beside your own steps and checks. params maps a block name to its params; shared_params (e.g. {"name": "Mio"})
+    goes to every block in the chain that declares it. Pass account_username when a block checks the account. Passed
+    means the block's ends_on_text is on screen; Stopped names the action that broke, and you carry on from the
+    current screen yourself (Scout never hands the rest to Jev in a driver session). Use it for the route to a case's
+    first step instead of tapping through it; also available as a mobile_batch step {"op": "block", ...}.
+    resume=true starts after the furthest block of the chain whose end text is on screen now, when the last replay on
+    this device ran it with the same params (reply: resumed_after). Use it when the previous case left the app on that
+    route and the case does not need a fresh start; changes made by hand since the last replay stay."""
+    from . import driver
+    return driver.call(session_id, 'block', 'block', name, params, shared_params, account_username, resume)
+
+
+@mcp.tool()
+def mobile_batch(session_id: str, steps: list[dict[str, Any]], until_text: str | None = None, save_as: dict[str, Any] | None = None) -> dict[str, Any]:
     """Run up to 20 steps in one call. Each step is {"op": ...} with that tool's arguments: tap/clear (ref, or an
     exact label, or a resource id), long_press (a target or text, optional hold_ms), type (+ text or credential,
     optional keep_keyboard), swipe (direction, optional target or text inside the area), back,
     wait (text or absent_text, timeout_ms), check (check_id, method, expected, state, context_text, timeout_ms, case_id),
-    find (query), snapshot. tap, long_press, type, clear, swipe and back may also carry wait_text (and timeout_ms,
+    find (query), snapshot, block (name, params, shared_params, account_username, resume: as mobile_block),
+    read (optional label): its result carries that screen's text, so you can batch through screens you must judge
+    (an AI-written story, a counter) and read them afterwards instead of stopping at each. Any step may carry
+    expect_text (and expect_ms, default 3000): it runs only once that text is on screen; otherwise the batch stops
+    there (stopped "expect_text") and returns that screen, so a surprise screen never receives the later steps. tap, long_press, type, clear, swipe and back may also carry wait_text (and timeout_ms,
     default 5000): the step then ends once that text is on screen, so a known path needs no separate wait steps; if it
     does not appear the step fails with TIMEOUT after the input was delivered. Every step is guarded and recorded like a single call. The batch stops at the first
     failure (ok false; error.details lists the results so far) or as soon as `until_text` is on screen. Only the final
     screen is returned, so end the batch at a screen you still have to read. A label or id target is resolved on the screen as it is when that step runs and must match
-    exactly one control; otherwise the step fails closed."""
+    exactly one control; otherwise the step fails closed.
+    save_as {"name", "ends_on_text", optional "description", "starts_from", "ends_on", "params", "replace"} saves a
+    batch whose steps all ran as a setup block in the session's workspace: the route only (checks and reads are left
+    out), with each typed text as a param (or the names you give in params, mapped to the values used). A replayed
+    block may be the first step; it becomes the new block's `after`. The reply says saved_block or save_error. When the
+    same route has run in two sessions the reply adds suggest_save."""
     from . import driver
-    return driver.call(session_id, 'batch', 'batch', steps, until_text)
+    return driver.call(session_id, 'batch', 'batch', steps, until_text, save_as)
 
 
 @mcp.tool(structured_output=False)

@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "name": "open_tv_show_setup",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps Set up a new TV show. The screen is blank for about 1-2 s before it fills. View only: Write script spends 4 tickets. System Back returns to Create.",
+  "starts_from": "The Create screen, Live TV Show tab (open_create_tab).",
+  "ends_on": "Live TV show setup, Step 1 of 2 (Topic chips, TALK ABOUT points, Length, Balance, Write script · 4 tickets).",
+  "ends_on_text": "Pick a topic",
+  "after": "open_create_tab",
+  "params": [],
+  "controls": [
+    "+ Your own",
+    "Living with AI",
+    "Love and Partnership",
+    "See all 10",
+    "Your own",
+    "Balance 99",
+    "Write script"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_setup_show",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Set up a new TV show"
+      },
+      "wait_text": "Pick a topic",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "58855b43e5dc425989f719f75d433a667b2a6944ebacf8e8a28a272ee3b36c97",
+  "saved_at": "2026-12-16T14:53:28+00:00"
+}

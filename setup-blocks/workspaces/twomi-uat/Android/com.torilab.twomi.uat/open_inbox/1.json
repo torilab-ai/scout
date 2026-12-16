@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "name": "open_inbox",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps the Inbox tab unless it is already open (then the Inbox tab is missing from the tree). Conversation rows are named by avatar (Sora, Mio, Hilarious Dog ...) and depend on the account; several can share a name (3 x Mio on hilarious_dog).",
+  "starts_from": "Signed in, any screen with the bottom tabs (Inbox included).",
+  "ends_on": "Inbox, Conversations tab (one row per avatar conversation, Activity tab).",
+  "ends_on_text": "Conversations",
+  "after": "",
+  "params": [],
+  "controls": [
+    "Activity",
+    "Sora",
+    "Mio",
+    "Hilarious Dog",
+    "Home",
+    "Buddies",
+    "Create",
+    "Account"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_inbox",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Inbox"
+      },
+      "optional": true,
+      "timeout_ms": 3000,
+      "wait_text": "Conversations"
+    },
+    {
+      "id": "on_inbox",
+      "operation": "REQUIRE",
+      "package": "com.torilab.twomi.uat",
+      "require_text": "Conversations",
+      "reason": "Inbox (Conversations) did not open.",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "43f88d6abee46de63c1bda7b0e6efbf7db3895c347108aa6440fa20061d9242b",
+  "saved_at": "2026-12-16T14:51:52+00:00"
+}

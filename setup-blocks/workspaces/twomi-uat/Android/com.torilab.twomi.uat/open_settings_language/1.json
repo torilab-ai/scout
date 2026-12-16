@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "name": "open_settings_language",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps Language. View only: picking a language changes the app language. Close sheet returns to User Settings.",
+  "starts_from": "User Settings at the top (open_settings).",
+  "ends_on": "Languages sheet (English checked, 日本語, Bahasa Indonesia, বাংলা, Español, Tiếng Việt, Português).",
+  "ends_on_text": "Languages",
+  "after": "open_settings",
+  "params": [],
+  "controls": [
+    "Close sheet",
+    "English"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "tap_language",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "Language"
+      },
+      "wait_text": "Languages",
+      "timeout_ms": 10000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "fc37fef8b53996ee7ba8c3f1f706abefa4f307e04d6df2a5a2581066dd3ceb1f",
+  "saved_at": "2026-12-16T14:53:29+00:00"
+}

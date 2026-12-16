@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "name": "open_account_switcher",
+  "platform": "Android",
+  "package": "com.torilab.twomi.uat",
+  "description": "Taps the username at the top of Account (1.22.0: it replaced the Switch button), named as {{account_username}}. The profile list takes a few seconds to load. Has a REQUIRE require_account step, so the case needs account_username. View only: tapping another profile switches account.",
+  "starts_from": "Account page (open_account).",
+  "ends_on": "\"Switch account profile\" sheet (the login's avatar profiles, Create avatar, Manage accounts).",
+  "ends_on_text": "Switch account profile",
+  "after": "open_account",
+  "params": [],
+  "controls": [
+    "Close sheet",
+    "Create avatar",
+    "Manage accounts"
+  ],
+  "screen_names": [],
+  "actions": [
+    {
+      "id": "check_account",
+      "operation": "REQUIRE",
+      "package": "com.torilab.twomi.uat",
+      "require_account": true,
+      "reason": "The switcher is opened from the signed-in username.",
+      "timeout_ms": 10000
+    },
+    {
+      "id": "tap_username",
+      "operation": "TAP",
+      "package": "com.torilab.twomi.uat",
+      "selector": {
+        "text": "{{account_username}}"
+      },
+      "appear_ms": 8000,
+      "wait_text": "Switch account profile",
+      "timeout_ms": 20000
+    }
+  ],
+  "revision": 1,
+  "fingerprint": "aadded60b251cad892c26e468d5e86af2ed1a8995b05ba5a12aa14bfc105ad4c",
+  "saved_at": "2026-12-16T14:53:29+00:00"
+}

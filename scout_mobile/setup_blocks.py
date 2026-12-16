@@ -30,8 +30,10 @@ from .execution_contract import (ACTION_ID, BLOCK_NAME, ID, PACKAGE, PARAM_NAME,
                                  action_features, fingerprint, validate_execution)
 
 PLACEHOLDER = re.compile(r'\{\{\s*([^{}\s]*)\s*\}\}')
+# Filled when the action runs, from the run itself, never declared: the username the run checks (require_account).
+RUN_VALUES = frozenset({'account_username'})
 # Params may appear only in text an action matches or types; never in operations, packages or numbers.
-TEXT_FIELDS = ('text', 'wait_text', 'require_text', 'require_absent', 'reason')
+TEXT_FIELDS = ('text', 'wait_text', 'require_text', 'require_absent', 'reason', 'only_if_text')
 SELECTOR_FIELDS = ('selector', 'destination')
 # Purchase entries are declared per case, and blocks do not nest.
 BLOCK_OPERATIONS = {'TAP', 'LONG_PRESS', 'BACK', 'SWIPE', 'DRAG', 'TAP_BURST', 'OBSERVE', 'BACKGROUND', 'TYPE_TEXT',
@@ -97,7 +99,9 @@ class Block(Strict):
 
 
 def store() -> Path:
-    return Path(os.environ.get('SCOUT_BLOCKS_DIR') or ROOT / 'setup-blocks')
+    """The current workspace's blocks (scope.py): each project keeps its own blocks, app notes and map."""
+    from .scope import folder
+    return folder(Path(os.environ.get('SCOUT_BLOCKS_DIR') or ROOT / 'setup-blocks'))
 
 
 def _folder(platform: str, package: str, name: str) -> Path:
@@ -130,7 +134,7 @@ def _texts(action: dict[str, Any]):
 
 def _substitute(action: dict[str, Any], values: dict[str, str]) -> dict[str, Any]:
     out = copy.deepcopy(action)
-    fill = lambda text: PLACEHOLDER.sub(lambda m: values[m.group(1).strip()], text)
+    fill = lambda text: PLACEHOLDER.sub(lambda m: m.group(0) if m.group(1).strip() in RUN_VALUES and m.group(1).strip() not in values else values[m.group(1).strip()], text)
     for key in TEXT_FIELDS:
         if isinstance(out.get(key), str):
             out[key] = fill(out[key])
@@ -186,7 +190,9 @@ def validate_block(value: Any) -> dict[str, Any]:
                 continue
             if path[0] not in TEXT_FIELDS + SELECTOR_FIELDS:
                 raise BlockError(f'{where}: params may appear only in text, wait_text, require_text, require_absent, reason and selectors, not in {".".join(path)}.')
-            unknown = sorted(set(names) - set(params))
+            if set(names) & RUN_VALUES and path[0] not in SELECTOR_FIELDS:
+                raise BlockError(f'{where}: {{{{account_username}}}} may appear only in a selector.')
+            unknown = sorted(set(names) - set(params) - RUN_VALUES)
             if unknown:
                 raise BlockError(f'{where}: undeclared param {unknown[0]!r}.')
             used.update(names)
@@ -426,8 +432,10 @@ def resolve_case(case: dict[str, Any], platform: str) -> None:
     reports the definition that was saved and the block revisions it ran."""
     if case.get('block_expansion') or not uses_blocks(case.get('execution')):
         return
+    from .scope import using
     source = validate_execution(case['execution'])
-    expanded, records = expand(source, platform)
+    with using(case.get('workspace_id')):  # the case's own workspace's blocks
+        expanded, records = expand(source, platform)
     case['block_expansion'] = {'source_execution': source, 'blocks': records}
     case['execution'] = expanded
 
@@ -440,8 +448,10 @@ def check_case(case: dict[str, Any]) -> None:
     platform = case.get('platform')
     if platform not in {'Android', 'iOS'}:
         raise BlockError('Set the case platform (Android or iOS): setup blocks are saved per platform.')
+    from .scope import using
     try:
-        expand(case['execution'], platform)
+        with using(case.get('workspace_id')):
+            expand(case['execution'], platform)
     except ValidationError as error:
         raise BlockError(str(error)) from None
 
