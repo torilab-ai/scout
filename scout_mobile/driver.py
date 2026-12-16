@@ -80,6 +80,8 @@ DURATION_UNITS = {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}
 TEMPLATE_FIELDS = frozenset({'seconds', 'minutes', 'hours', 'days', 'yyyy', 'MM', 'dd'})
 CHECK_ID = re.compile(r'^[A-Za-z0-9_-]{1,40}$')
 MAX_CHECKS = 12
+# Before Scout closes the keyboard for evidence, the keyboard must still be up this long after it was first seen up.
+KEYBOARD_SETTLE_SECONDS = 0.4
 MAX_COVERED = 6  # saved cases one session can record results for
 MAX_BATCH = 20
 BATCH_OPS = frozenset({'tap', 'long_press', 'type', 'clear', 'swipe', 'back', 'wait', 'check', 'snapshot', 'find', 'block', 'read'})
@@ -1050,13 +1052,34 @@ class DriverSession(WebSessionMixin):
         When the device says the keyboard is up, close it (Back closes only the keyboard while it is up) and read again;
         the step is recorded. The text typed so far stays in the field."""
         if self.platform != 'Android' or not any(e.focused and e.sensitive for e in screen.elements):return screen, foreground
-        shown = getattr(self.device, 'keyboard_shown', lambda: None)()
-        if shown is not True:return screen, foreground
+        shown = getattr(self.device, 'keyboard_shown', lambda: None)
+        if shown() is not True:return screen, foreground
+        # An app may close the keyboard itself just after an action (Twomi's Send). A Back that lands once the keyboard is
+        # down goes to the app and leaves the screen (CA-6119: the chat went to Inbox), so the keyboard must still be up
+        # a moment later. If it went down on its own, read the screen again and press nothing.
+        time.sleep(KEYBOARD_SETTLE_SECONDS)
+        if shown() is not True:return self._fresh()
         self.device.hide_keyboard()
-        after, foreground = self._fresh()
+        after, after_foreground = self._fresh()
+        left = not self._keyboard_only_changed(screen, foreground, after, after_foreground)
         self.agent.history.append({'step': len(self.agent.history), 'driver': True, 'operation': 'HIDE_KEYBOARD', 'note': 'keyboard closed so the screen can be kept as evidence',
-                                   'elapsed_ms': self.agent.elapsed_ms(), 'screenshot': None, 'after_fingerprint': after.fingerprint})
-        return after, foreground
+                                   'elapsed_ms': self.agent.elapsed_ms(), 'screenshot': None, 'before_fingerprint': screen.fingerprint,
+                                   'after_fingerprint': after.fingerprint, **({'left_screen': True} if left else {})})
+        if left:
+            # Never judge a check on a screen Scout's own Back reached: refuse, and show where the device is now.
+            self.agent._save_partial_trace()
+            raise DriverError('KEYBOARD_LEFT_SCREEN', 'Closing the keyboard for evidence left the screen (the keyboard was already going down), '
+                              'so nothing was judged or recorded.', 'Return to the screen the check is about, then check again.',
+                              delivery='delivered', retry='never', snapshot=self._snapshot_data(self._take(after, after_foreground)))
+        return after, after_foreground
+
+    @staticmethod
+    def _keyboard_only_changed(before: Screen, before_foreground: str, after: Screen, after_foreground: str) -> bool:
+        """Back closed only the keyboard: the same app is in front and the field that had focus is still on screen
+        (its bounds may move as the keyboard goes; its label and id stay)."""
+        if after_foreground != before_foreground:return False
+        fields = {(e.resource_id, e.label) for e in after.elements if e.role == 'textbox'}
+        return all((e.resource_id, e.label) in fields for e in before.elements if e.focused and e.sensitive)
 
     def review_check(self, case_id: str, check_id: str, verdict: str, reason: str) -> dict[str, Any]:
         """Record the host's verdict on a described checkpoint from the screenshot Scout kept for it. Only after that

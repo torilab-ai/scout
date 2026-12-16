@@ -567,7 +567,10 @@ dashboard shows both beside the verdict. A design comparison still sends its two
 
 **Withheld screenshots.** `mobile_screenshot` says why a screen is withheld: a focused text field (the
 keyboard can show personal suggestions), a text field after a credential was typed in this session,
-or a credential prompt.
+or a credential prompt. On Android, a screenshot or described check with a focused field closes the keyboard
+first, with Back, only while the device still reports it up a moment later. If that Back leaves the screen anyway
+(the app or another screen is now in front, or the field is gone), the call fails with `KEYBOARD_LEFT_SCREEN`
+and nothing is judged: return to the screen and check again.
 
 **Sessions and evidence.**
 - A session holds the device lease, so no other Scout run can use the device until `mobile_session_end`, or
