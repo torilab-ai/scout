@@ -85,6 +85,8 @@ class LookTest(unittest.TestCase):
 class GivingUpTest(unittest.TestCase):
     def test_a_named_control_no_screen_showed_is_missing(self):
         fake = agent([TOP])
+        fake.checkpoint_verdicts = {'expected_1': {'verdict': 'satisfied', 'required': True, 'scope': 'during_run'},
+                                    'expected_2': {'verdict': 'not_reached', 'required': True, 'scope': 'during_run'}}
         fake.history.append({'screen': {'text': TOP.text, 'elements': [{'label': e.label} for e in TOP.elements]}})
         self.assertEqual(la.missing_controls(fake), ['Show me 4 more'])
 
@@ -92,6 +94,26 @@ class GivingUpTest(unittest.TestCase):
         fake = agent([BOTTOM])
         self.assertIs(la.final_look(fake, TOP), BOTTOM)
         self.assertEqual(la.missing_controls(fake), [])
+
+    def test_run_that_went_another_way_misses_nothing(self):
+        # TC-5567-ENT-02: the run opened Manage accounts instead of Create avatar and looped, so step 5's
+        # "Bring to life" was never due; only step 1's check had passed.
+        steps = ('Then run the case:\n1. Tap the switch button on Profile.\n2. Tap the entry to create a new account.\n'
+                 '3. Complete the account step.\n4. Look at the first screen.\n5. Finish the flow and tap Bring to life.')
+        fake = agent([TOP], steps=steps)
+        fake.checkpoint_verdicts = {f'expected_{n}': {'verdict': 'satisfied' if n == 1 else 'not_reached', 'required': True,
+                                                      'scope': 'during_run'} for n in range(1, 6)}
+        self.assertEqual(la.missing_controls(fake), [])
+        for n in range(1, 5):fake.checkpoint_verdicts[f'expected_{n}']['verdict'] = 'satisfied'
+        self.assertEqual(la.missing_controls(fake), ['Bring to life'])
+
+    def test_no_checks_is_no_evidence(self):
+        fake = agent([TOP])
+        fake.checkpoint_verdicts = {}
+        self.assertEqual(la.missing_controls(fake), [])
+
+    def test_steps_are_numbered(self):
+        self.assertEqual(la.named_steps({'steps': STEPS}), [('Show me 4 more', 2), ('Edit', 3)])
 
     def test_run_that_never_reached_the_case_start_misses_nothing(self):
         fake = agent([TOP], replay_mode='handed_off')

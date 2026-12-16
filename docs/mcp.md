@@ -772,8 +772,11 @@ thumbnails). Scout looks for them by scrolling, for any app:
 - **Before ending Inconclusive:** Scout scrolls every area of the final screen once and checks the checkpoints on each
   new view. A full checkpoint pass then passes the run.
 - **Still not found:** if a control the steps name was never shown by any screen of the run, the run ends **Failed**
-  with `control_missing`, naming the control. This applies only when the saved path (setup) replayed to the end, and
-  only to the first named control the run never saw, since later ones may sit on a screen only it opens.
+  with `control_missing`, naming the control. Only with evidence the run got to that control's step: the saved path
+  (setup) replayed to the end, and the checks of every earlier step passed (QC cases number checks like steps,
+  `expected_1` is step 1; otherwise every required during-run check must have passed). It applies to the first named
+  control the run never saw, since later ones may sit on a screen only it opens. A run that went another way stays
+  Inconclusive. While running, Scout looks only for the next named control it has not seen yet.
 
 Step wording is matched loosely: case and punctuation are ignored, extra words after a label count ("Next twice", "Back
 to Look", "Customize Info of the new avatar"), and so do words the app inserts ("Bring to life" matches "Bring Mio to

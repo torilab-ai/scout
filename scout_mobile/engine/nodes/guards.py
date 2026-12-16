@@ -115,7 +115,9 @@ class RevealNamedControl(Node):
         if screen is None or ctx.foreground!=agent.config.package:return None
         looked=agent.__dict__.setdefault('_looked_screens',set())
         if screen.fingerprint in looked or len(looked)>=self.MAX_LOOKS:return None
-        labels=[label for label in named_controls(agent.config.test_case) if not screen_shows(screen,label) and not seen_in_run(agent,label)]
+        # Only the next control the steps name: a later one belongs to a screen the run has not reached yet.
+        unseen=[label for label in named_controls(agent.config.test_case) if not seen_in_run(agent,label)]
+        labels=unseen[:1] if unseen and not screen_shows(screen,unseen[0]) else []
         if not labels:return None
         looked.add(screen.fingerprint)
         found,last=look(agent,screen,ctx.step,want=lambda view:any(screen_shows(view,label) for label in labels),why='look for '+', '.join(labels)[:80])

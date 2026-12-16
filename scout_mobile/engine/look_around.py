@@ -69,15 +69,25 @@ def _norm(text: str) -> str:
     return ' '.join(re.sub(r'[^\w\s]', ' ', text.casefold()).split())
 
 
-def named_controls(case: dict[str, Any]) -> list[str]:
-    """Labels of the controls the case's own steps (after its setup) tell the tester to use, in step order."""
+def named_steps(case: dict[str, Any]) -> list[tuple[str, int | None]]:
+    """(label, step number) for each control the case's own steps (after its setup) tell the tester to use, in step
+    order. The number comes from a numbered step ('5. Finish the flow and tap Bring to life.'), else None."""
     steps = str(case.get('steps') or case.get('case_steps') or '')
     own = steps.split(RUN_CASE)[-1]
-    labels: list[str] = []
-    for verb in _VERB.finditer(own):
-        for label in _labels_in(_span(own[verb.end():])):
-            if _norm(label) and _norm(label) not in {_norm(item) for item in labels}:labels.append(label)
-    return labels
+    found: list[tuple[str, int | None]] = []
+    number: int | None = None
+    for line in own.splitlines():
+        numbered = re.match(r'\s*(\d{1,2})[.)]\s', line)
+        if numbered:number = int(numbered.group(1))
+        for verb in _VERB.finditer(line):
+            for label in _labels_in(_span(line[verb.end():])):
+                if _norm(label) and _norm(label) not in {_norm(item) for item, _ in found}:found.append((label, number))
+    return found
+
+
+def named_controls(case: dict[str, Any]) -> list[str]:
+    """Labels of the controls the case's own steps (after its setup) tell the tester to use, in step order."""
+    return [label for label, _ in named_steps(case)]
 
 
 def shows(screen_text: str, labels: list[str], label: str) -> bool:
@@ -170,12 +180,27 @@ def reached_case_start(agent) -> bool:
     return protocol is None or protocol.replay.get('mode') == 'replayed'
 
 
+def reached_step(agent, number: int | None) -> bool:
+    """Evidence that the run got to step `number`: the checks of every earlier step passed. QC cases number their
+    checks like their steps (expected_1 is step 1). Without that numbering, every required during-run check must
+    have passed. No checks at all is no evidence."""
+    verdicts = getattr(agent, 'checkpoint_verdicts', None) or {}
+    if not verdicts:return False
+    numbered = {int(m.group(1)): value['verdict'] for key, value in verdicts.items() if (m := re.fullmatch(r'expected_(\d+)', key))}
+    if numbered and number is not None:
+        return all(numbered.get(earlier) == 'satisfied' for earlier in range(1, number) if earlier in numbered)
+    during = [value['verdict'] for value in verdicts.values() if value.get('required') and value.get('scope') == 'during_run']
+    return bool(during) and all(verdict == 'satisfied' for verdict in during)
+
+
 def missing_controls(agent) -> list[str]:
-    """Controls the case's steps name that no screen in the run showed, counted only up to the first one the run
-    never reached: a control after it may sit on a screen that only the missing one opens."""
+    """The first control the case's steps name that no screen in the run showed, when the run demonstrably got to
+    its step (the setup replayed and the checks of the earlier steps passed). A control after it may sit on a screen
+    only the missing one opens, and a run that went another way proves nothing about the app."""
     if not reached_case_start(agent):return []
-    for label in named_controls(agent.config.test_case):
-        if not seen_in_run(agent, label):return [label]
+    for label, number in named_steps(agent.config.test_case):
+        if seen_in_run(agent, label):continue
+        return [label] if reached_step(agent, number) else []
     return []
 
 
