@@ -64,6 +64,10 @@ Use the actual path to this checkout in place of the example path. If Claude can
 
 An actor is a kind of account, such as Creator (has an avatar and tickets) or Guest (signed out). The shared list is
 `data-profiles/actors.json`. The usernames each tester approves stay in `data-profiles/accounts.local.json`, ignored by Git.
+Replies that name accounts (`find_accounts`, `check_before_run`'s `account_emails`, and the batch's `plan`,
+`ticket_balances` and `top_up`) show each account's login email next to its username, read live from the UAT database,
+so a tester tops up or signs in the right account. The email stays in the reply: run sessions, cases, the dashboard,
+evidence and reports keep usernames only.
 Its `default_actor` (Creator for Twomi) is used for cases whose preconditions name no account, as QC tables often do ("The
 user is on step 2 Look"); a batch's own `default_actor` overrides it, and the plan says "uses the default actor" for each.
 
@@ -118,6 +122,11 @@ itself (see **Tickets** below). `run_test_suite` takes the `ticket_limit` you pa
 | Result not saved to the dashboard | Continues, and tries to save it again at the end. |
 | Device not left clean after a case | Ends the batch, because later results could not be trusted. |
 
+- **Readiness:** the dry run's `readiness` (also in `check_before_run`) lists what a new ticket lacks before its first
+  batch, and never blocks it: `no_start_point` (cases with no setup block or saved path, grouped by module, so one walk
+  and one block cover each group), `default_account` (cases that name no known account kind; `names_account` flags the
+  ones that name a kind no actor covers) and `unlisted_paid_control` (taps on a control that looks paid but is not in
+  `data-profiles/apps.json`, so no ticket is counted for it).
 - **Second try:** unclear results and execution errors run once more at the end. Failed and Blocked cases do not, and neither
   does a case that may have spent tickets.
 - **Tickets:** a case's cost is the largest of "Spends about N tickets" in its preconditions, a cost its expected result

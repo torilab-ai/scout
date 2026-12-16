@@ -52,8 +52,9 @@ with picked as (
 order by m.last_login_time desc nulls last, p.username limit 1000;
 rollback;
 """
-# Email is personal, so it is selected only here, only to sign an account in for a run, and is never kept,
-# returned to the host, or written to a case, report or trace. :'usernames' is quoted by psql.
+# Email is personal, so it is selected only here: to sign an account in for a run, and to show the tester which account
+# a tool reply means (account picks, top-up lines, search results). It is never kept, or written to a run session,
+# case, dashboard, report or trace. :'usernames' is quoted by psql.
 EMAILS = """begin transaction read only;
 with picked as (
   select distinct a.member_id, lower(a.username) as username
@@ -166,8 +167,8 @@ def search() -> dict[str, dict[str, Any]]:
 
 
 def emails(usernames: list[str]) -> dict[str, str]:
-    """Email per username, read live only to sign the account in for a run. The caller keeps it in memory for that
-    run alone: it is never stored, returned to the host, or written to a case, report or trace."""
+    """Email per username, read live to sign the account in for a run or to name the account in a tool reply. It is
+    never stored, or written to a run session, case, dashboard, report or trace."""
     wanted = clean_usernames(usernames)
     if not wanted:
         return {}

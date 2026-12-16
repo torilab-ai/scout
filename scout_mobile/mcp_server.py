@@ -1477,8 +1477,8 @@ def check_actor_accounts(actor: str, usernames: list[str] | None = None) -> dict
 @mcp.tool()
 def find_accounts(actor: str, styles: list[str] | None = None, min_tickets: int = 0, max_tickets: int | None = None, limit: int = 10) -> dict[str, Any]:
     """Find logins that could play an actor, when the user asks for a search. Reads the UAT database with one fixed read-only
-    query, limited to logins flagged there as test accounts that sign in with a password. Returns usernames and counts, never
-    emails. Saves nothing: show the result, let the user pick, then use set_actor_accounts. last_used helps to spot accounts a
+    query, limited to logins flagged there as test accounts that sign in with a password. Returns usernames, counts and the
+    login email, so the tester can tell accounts apart in the admin tool. Saves nothing: show the result, let the user pick, then use set_actor_accounts. last_used helps to spot accounts a
     colleague may be using. The user puts the login in .env; never ask for a password in chat.
     """
     if type(limit) is not int or not 1 <= limit <= 50:raise ValueError('limit must be 1-50.')
@@ -1487,8 +1487,21 @@ def find_accounts(actor: str, styles: list[str] | None = None, min_tickets: int 
     if chosen.needs.signed_out:raise ValueError(f'{chosen.name} is signed out, so it needs no account.')
     try:facts = uat_accounts.search()
     except uat_accounts.LookupUnavailable as exc:return {'actor': actor, 'database': str(exc), 'logins': []}
-    return {'actor': actor, 'database': 'Checked in the UAT database.',
-            'logins': actors.matches(chosen, facts, {'styles': styles or [], 'min_tickets': min_tickets, 'max_tickets': max_tickets}, limit)}
+    logins = actors.matches(chosen, facts, {'styles': styles or [], 'min_tickets': min_tickets, 'max_tickets': max_tickets}, limit)
+    emails = _account_emails([name for login in logins for name in login.get('usernames', [])])
+    for login in logins:
+        login['email'] = next((emails[name] for name in login.get('usernames', []) if name in emails), '')
+    return {'actor': actor, 'database': 'Checked in the UAT database.', 'logins': logins}
+
+
+def _account_emails(usernames: list[str]) -> dict[str, str]:
+    """Login email per username, read only to show the tester which account is meant (topping up, signing in by hand).
+    It goes in the tool reply alone: never into a run session, case, dashboard, evidence or report."""
+    try:
+        found = uat_accounts.emails(sorted({name for name in usernames if name}))
+    except uat_accounts.LookupUnavailable:
+        return {}
+    return {name: found[name.casefold()] for name in usernames if name and found.get(name.casefold())}
 
 
 def _check_suite(workspace_id: str, project: str, suite: str, platform: str, case_ids: list[str] | None, default_actor: str = '') -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
@@ -1531,7 +1544,9 @@ def _check_suite(workspace_id: str, project: str, suite: str, platform: str, cas
     signed_out = {actor.key for actor in known if actor.needs.signed_out}
     return {'execution_started': False, 'database': database, **report,
             'auto_picked': [{'actor': key, 'username': pick['username'], 'confirm': pick['confirm']} for key, pick in picks.items()],
-            'logins_missing': _logins_missing(report, signed_out)}, {case['id']: case for case in cases}
+            'logins_missing': _logins_missing(report, signed_out),
+            # What a new ticket lacks before its first batch (start points, account kinds, paid controls); warns only.
+            'readiness': actors.readiness(cases, report['cases'])}, {case['id']: case for case in cases}
 
 
 def _logins_missing(report: dict[str, Any], signed_out: set[str]) -> list[str]:
@@ -1556,11 +1571,15 @@ def _logins_missing(report: dict[str, Any], signed_out: set[str]) -> list[str]:
 def check_before_run(workspace_id: str, project: str, suite: str, platform: Literal['Android','iOS','Web'],
                      case_ids: list[str] | None = None, default_actor: str = '') -> dict[str, Any]:
     """Check a suite's accounts before running it. Never touches a device, edits a case or starts a run. Sorts cases into
-    ready, check_on_phone and needs_fix, and groups fixes so one answer settles many cases. This covers accounts only,
-    not whether steps are right. runnable_case_ids are in actor order; run each actor's cases as their own
+    ready, check_on_phone and needs_fix, and groups fixes so one answer settles many cases. This covers accounts, plus
+    `readiness` (cases with no start point by module, default-account cases, unlisted paid controls), not whether steps
+    are right. account_emails gives each picked account's login email. runnable_case_ids are in actor order; run each actor's cases as their own
     run_test_suite call after signing in that account. default_actor is used for cases that do not say (empty: the actors file's default_actor). Show the user `fixes` and never pick an account for them.
     """
-    return _check_suite(workspace_id, project, suite, platform, case_ids, default_actor)[0]
+    report = _check_suite(workspace_id, project, suite, platform, case_ids, default_actor)[0]
+    # Login emails for the accounts picked, so the tester can tell them apart; in this reply only.
+    report['account_emails'] = _account_emails([row['account'] for row in report['cases'] if row.get('account')])
+    return report
 
 
 @mcp.tool()
@@ -1580,6 +1599,9 @@ def run_suite_by_actor(workspace_id: str, project: str, suite: str, serial: str,
     it passes. A case that fails, is blocked or ends unclear is set aside and the next one starts. An unplugged phone pauses
     the batch until it is back, and a case the phone dropped during runs once more unless it may have spent tickets. `phone`
     lists read-only warnings (screen off, Stay awake off, low battery, not authorized): relay them to the user.
+    `readiness` lists what a new ticket lacks before its first batch: cases with no setup block or saved path by module
+    (walk those screens and save blocks first), cases that fall back to the default account, and taps on controls that
+    look paid but are not known spending controls. Show it with the plan; it never blocks.
     `case_warnings` groups case problems that end runs Inconclusive however the app behaves (a bundled checkpoint, no
     text to type, steps never explored, another app needed): relay them with the plan, and fix the shared ones. Unclear cases and accounts that could not be put in place get one more try at the end, except
     cases that may have spent tickets. The finished session has `report`: every case passed, failed, or could not run with
@@ -1620,7 +1642,13 @@ def run_suite_by_actor(workspace_id: str, project: str, suite: str, serial: str,
                # Read-only checks; they warn and never block, since the batch also waits for an unplugged phone.
                'phone': batch.phone_readiness(serial, os.getenv('ADB_PATH') or 'adb'),
                # Case problems that end a run Inconclusive however the app behaves; they warn and never leave a case out.
-               'case_warnings': skill_import.group_case_warnings([saved[row['case_id']] for row in report['cases']])}
+               'case_warnings': skill_import.group_case_warnings([saved[row['case_id']] for row in report['cases']]),
+               'readiness': report.get('readiness', [])}
+    # Emails go in this reply only; `plan` and the session keep usernames.
+    emails = _account_emails([row['account'] for row in report['cases'] if row.get('account')] + [row['account'] for row in summary['ticket_balances']])
+    summary['plan'] = [{**group, 'email': emails.get(group['username'] or '', '')} for group in summary['plan']]
+    summary['ticket_balances'] = [{**row, 'email': emails.get(row['account'], '')} for row in summary['ticket_balances']]
+    summary['top_up'] = actors.short_of_tickets(report.get('ticket_balances', []), report['database'], emails)
     if dry_run:
         return {'dry_run': True, 'execution_started': False, **summary}
     if summary['top_up']:

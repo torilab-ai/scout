@@ -72,6 +72,12 @@ Before the batch, fix what the dry run lists:
 - **`logins_missing`**: an account kind with no login in your `.env`. Its cases cannot sign in.
 - **`left_out`**: no account has the state the case needs, such as an avatar in a given style. Create it in the app, or
   accept that the case ends as "could not run".
+- **`readiness`**: what a new area lacks. `no_start_point` lists, by module, cases that would start from the app's opening
+  screen: walk those screens once in driver mode and save setup blocks first, and the batch goes far more smoothly.
+  `default_account` cases use Creator; check that fits. `unlisted_paid_control` names buttons that look paid: if one
+  spends tickets, add it to `data-profiles/apps.json`.
+
+Accounts are named by username and login email, so you can find them in the admin tool.
 
 Known limits today: cases that use the photo picker, need two accounts in one case, or need two phones side by side end as
 "could not run" with the reason. Report those as Scout gaps, not app bugs.

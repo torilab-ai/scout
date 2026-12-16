@@ -316,3 +316,49 @@ class SpendEstimateTest(unittest.TestCase):
         self.assertEqual(actors.case_conditions({**tap, 'preconditions': 'The user has 0 tickets.'}, [])['spends'], 0)
         self.assertEqual(actors.case_conditions({**tap, 'preconditions': 'The user has 5 tickets.'}, [])['spends'], 1)
         self.assertEqual(actors.case_conditions({**tap, 'preconditions': 'The user is on Tell her more.'}, [])['spends'], 1)
+
+
+class ReadinessTest(unittest.TestCase):
+    """The dry run's readiness check on synthetic cases: start points by module, default accounts, unlisted paid controls."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        apps = Path(folder.name) / 'apps.json'
+        apps.write_text('{"version": 1, "apps": {"com.example.app": {"spends": ["\\\\bto life\\\\b"]}}}')
+        patcher = patch.object(actors, 'APPS_FILE', apps)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def case(self, title, trace='Shop (REQ-01)', steps='1. Tap Back.', actions=(), preconditions='The user is on Home.'):
+        return {'id': title, 'title': title, 'app_id': 'com.example.app', 'steps': steps, 'execution': {'actions': list(actions)} if actions else None,
+                'preconditions': f'{preconditions}\n\n[generate-test-cases] ID: {title}; Trace: {trace}; Steps: from the spec; Source: x'}
+
+    def test_groups_what_a_new_ticket_lacks(self):
+        cases = [self.case('TC-1-A'), self.case('TC-1-B'), self.case('TC-1-C', trace='Chat (REQ-02)'),
+                 self.case('TC-1-D', actions=[{'operation': 'USE_BLOCK'}], steps='1. Tap "Buy for 50 coins".\n2. Tap Bring Mio to life.'),
+                 self.case('TC-1-E', actions=[{'operation': 'TAP'}], preconditions='A premium subscriber is on Home.')]
+        rows = [{'case_id': 'TC-1-E', 'title': 'TC-1-E', 'actor_why': actors.DEFAULT_WHY}, {'case_id': 'TC-1-A', 'title': 'TC-1-A', 'actor_why': 'Named.'}]
+        found = {group['check']: group for group in actors.readiness(cases, rows)}
+        self.assertEqual([(m['module'], m['cases']) for m in found['no_start_point']['modules']], [('Shop (REQ-01)', 2), ('Chat (REQ-02)', 1)])
+        self.assertEqual((found['default_account']['titles'], found['default_account']['names_account']), (['TC-1-E'], ['TC-1-E']))
+        # Bring to life is a known spending control; the coin purchase is not.
+        self.assertEqual([c['label'] for c in found['unlisted_paid_control']['controls']], ['Buy for 50 coins'])
+
+    def test_nothing_to_report(self):
+        self.assertEqual(actors.readiness([self.case('TC-1-A', actions=[{'operation': 'USE_BLOCK'}])], []), [])
+
+
+class AccountEmailTest(unittest.TestCase):
+    """Login emails are shown with usernames in account replies (synthetic lookups)."""
+
+    def test_top_up_names_the_email(self):
+        line = actors.short_of_tickets([{'account': 'qa_one', 'tickets': 0, 'needed': 2, 'enough': False}], '', {'qa_one': 'qa1@example.test'})
+        self.assertTrue(line[0].startswith('qa_one (qa1@example.test) has 0 tickets'))
+        self.assertTrue(actors.short_of_tickets([{'account': 'qa_one', 'tickets': 0, 'needed': 2, 'enough': False}], '')[0].startswith('qa_one has'))
+
+    def test_lookup_is_case_insensitive_and_survives_no_database(self):
+        with patch.object(uat_accounts, 'emails', return_value={'qa_one': 'qa1@example.test'}):
+            self.assertEqual(mcp_server._account_emails(['QA_One', '']), {'QA_One': 'qa1@example.test'})
+        with patch.object(uat_accounts, 'emails', side_effect=uat_accounts.LookupUnavailable('no database')):
+            self.assertEqual(mcp_server._account_emails(['qa_one']), {})
