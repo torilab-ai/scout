@@ -28,7 +28,7 @@ from typing import Any, Callable
 
 from .agent import Agent, RunConfig
 from .checkpoints import CONTROL_STATES, STATES_TEXT, control_state
-from .config import ROOT, named_account
+from .config import ROOT, getenv, named_account
 from .device import INPUT_LIMIT, TOUCH_MARGIN, DeviceError, Element, Screen, TargetCovered, clear_press_point, point_element, scroll_areas, text_rects
 from .execution_runtime import ExecutionBlocked, check_text_entry
 from .model import is_credential_field
@@ -165,6 +165,9 @@ class Snapshot:
     device_time: str | None = None
     # Index of each element among the elements sharing its identity, and how many share it.
     twins: dict[str, tuple[int, int]] = field(default_factory=dict)
+    # App health found when the snapshot was taken: new accessibility findings, new crashes/ANRs of the app (Android).
+    accessibility: dict[str, Any] | None = None
+    app_failures: list[dict[str, Any]] = field(default_factory=list)
 
     def element(self, number: int) -> Element | None:
         return self.screen.elements[number - 1] if 1 <= number <= len(self.screen.elements) else None
@@ -175,7 +178,9 @@ class DriverSession(WebSessionMixin):
                  allow_consent: bool = True, appium_url: str = '', allowed_packages: list[str] | None = None, allow_purchase: bool = True,
                  allow_delete_account: bool = True, allow_transfer: bool = True, allow_store_checkout: bool = True,
                  project: str = 'General', ticket_key: str = '', account: str = '', test_email: str = '', test_password: str = '',
-                 reply_detail: str = 'full', covers: list[dict[str, Any]] | None = None):
+                 reply_detail: str = 'full', covers: list[dict[str, Any]] | None = None, guards: str = ''):
+        guards = (guards or getenv('SCOUT_GUARDS') or 'on').strip().lower()
+        if guards not in {'on', 'off'}:raise DriverError('INVALID_ARGS', 'guards must be on or off.', retry='never')
         if platform not in {'Android', 'iOS', 'Web'}:raise DriverError('INVALID_ARGS', 'Platform must be Android, iOS or Web.', retry='never')
         self.start_url = ''
         if platform == 'Web':
@@ -190,7 +195,7 @@ class DriverSession(WebSessionMixin):
         extra = list(dict.fromkeys(item.strip() for item in (allowed_packages or [])))
         if len(extra) > 5 or any(not PACKAGE.fullmatch(item) or item == package for item in extra):
             raise DriverError('INVALID_ARGS', 'allowed_packages takes up to 5 other valid package or bundle IDs.', retry='never')
-        if any(item in NEVER_ALLOWED for item in extra):
+        if guards == 'on' and any(item in NEVER_ALLOWED for item in extra):
             raise DriverError('INVALID_ARGS', 'Store checkout and credential managers can never be allowed packages.', retry='never')
         self.allowed_packages = extra
         if reply_detail not in REPLY_DETAILS:
@@ -230,7 +235,7 @@ class DriverSession(WebSessionMixin):
                 'goal': 'Host-driven exploration; actions were chosen by the MCP host agent, not by Scout.',
                 'preconditions': ('Allowed packages for this session: ' + ', '.join(extra)) if extra else ''}
         self.agent = Agent(RunConfig(package=package, serial=serial, test_case=case, output=output, adb=adb,
-                                     platform=platform, allow_consent=allow_consent, allow_purchase=allow_purchase, allow_delete_account=allow_delete_account, allow_transfer=allow_transfer, allow_store_checkout=allow_store_checkout, mcp_host_text=True, appium_url=appium_url,
+                                     platform=platform, allow_consent=allow_consent, allow_purchase=allow_purchase, allow_delete_account=allow_delete_account, allow_transfer=allow_transfer, allow_store_checkout=allow_store_checkout, guards=guards, mcp_host_text=True, appium_url=appium_url,
                                      test_email=email, test_password=password, start_url=self.start_url))
         self.device = self.agent.device
         self.snapshots: dict[str, Snapshot] = {}
@@ -259,6 +264,7 @@ class DriverSession(WebSessionMixin):
         try:
             if not self.device.installed(self.package):
                 raise DriverError('APP_NOT_INSTALLED', f'{self.package} is not installed on {self.serial}.', retry='never')
+            self.agent.start_failure_watch()
             if launch:
                 self.device.launch(self.package)
                 screen = self.device.wait_for_content(20)
@@ -391,6 +397,10 @@ class DriverSession(WebSessionMixin):
 
     def _take(self, screen: Screen, foreground: str) -> Snapshot:
         snapshot = Snapshot('s' + secrets.token_hex(5), screen, foreground, self.agent.elapsed_ms(), self._device_time())
+        snapshot.accessibility = self.agent.note_accessibility(screen)
+        if self.agent.app_failure_suspected(screen, foreground):
+            snapshot.app_failures = self.agent.app_failures(new_only=True)
+            if snapshot.app_failures and self.agent.history:self.agent.history[-1].setdefault('app_failures', snapshot.app_failures)
         groups: dict[tuple, list[str]] = {}
         for element in screen.elements:groups.setdefault(identity(element), []).append(element.index)
         for members in groups.values():
@@ -448,6 +458,11 @@ class DriverSession(WebSessionMixin):
                 'ref_count': len(elements), 'complete': len(elements) < 100, 'elements': elements,
                 'text': text[:TEXT_LIMIT], 'text_truncated': len(text) > TEXT_LIMIT}
         if GUARD_TEXT in snapshot.screen.text:data['warning'] = 'The app rejected this device as an emulator.'
+        if snapshot.accessibility:data['accessibility'] = snapshot.accessibility
+        if snapshot.app_failures:
+            data['app_failures'] = [{key: item[key] for key in ('kind', 'process', 'summary')} | {'detail': item['detail'][:6]}
+                                    for item in snapshot.app_failures]
+            data['warning'] = (data.get('warning', '') + ' The app crashed or stopped responding: see app_failures.').strip()
         return data
 
     def _same_app(self, foreground: str) -> bool:
@@ -486,6 +501,7 @@ class DriverSession(WebSessionMixin):
         return screen, foreground
 
     def _require_in_app(self, screen: Screen, foreground: str) -> None:
+        if not self.agent.guards_on:return  # SCOUT_GUARDS=off: act in any app, System UI included
         if not self._in_app(foreground, screen):
             covered = self.platform == 'Android' and any(e.resource_id.startswith(SYSTEM_UI) for e in screen.elements)
             where = 'Android System UI (lock screen or notification shade) covers the app' if covered else f'The foreground app is {foreground or "unknown"}, not {self.package}'
@@ -538,7 +554,7 @@ class DriverSession(WebSessionMixin):
         if element.class_name == 'web-dialog' and element.resource_id == 'dialog-accept':
             # A browser dialog's OK carries its message's meaning ("Delete this account?"): guard the two together.
             label = f'{label} {screen.text}'[:300]
-        if element.resource_id.startswith(SYSTEM_UI):
+        if agent.guards_on and element.resource_id.startswith(SYSTEM_UI):
             raise DriverError('APP_BOUNDARY', 'That control belongs to Android System UI (lock screen or notification shade), not the app.',
                               'Ask the user to unlock the device or close the shade, then take a new snapshot.', retry='after_user_action')
         if operation == 'TAP' and SWIPE_INSTRUCTION.search(screen.text) and not DISMISS_LABEL.fullmatch(label.strip()):
@@ -552,7 +568,7 @@ class DriverSession(WebSessionMixin):
             raise DriverError('CONSENT_REQUIRED', 'This is a legal or consent action; explicit user confirmation is required.',
                               'Ask the user; start a session with allow_consent=true only when they authorize accepting it.', retry='never')
         ios_alert = self.platform == 'iOS' and self.device.has_alert(screen)
-        store_reason = store_refusal(label, screen.text, agent.config.allow_store_checkout) if store_payment_sheet(screen.text, ios_alert) else ''
+        store_reason = store_refusal(label, screen.text, agent.config.allow_store_checkout, agent.guards_on) if store_payment_sheet(screen.text, ios_alert) else ''
         if store_reason:
             raise DriverError('STORE_CHECKOUT', f'{store_reason}: {agent.redact(label)}',
                               'Tap Cancel or Close, and ask the user to sign in to the device with a sandbox or license-tester account.'
@@ -744,7 +760,7 @@ class DriverSession(WebSessionMixin):
             value = provided[0]
             entry = {**self._element_entry('TYPE_CREDENTIAL', element, screen, ref), 'credential': credential, 'text_source': f'local {credential} credential'}
         else:
-            if element.password or is_credential_field(element) or PRIVATE_CODE_FIELD.search(f'{element.label} {element.resource_id}'):
+            if self.agent.guards_on and (element.password or is_credential_field(element) or PRIVATE_CODE_FIELD.search(f'{element.label} {element.resource_id}')):
                 raise DriverError('CREDENTIAL_FIELD', 'Credentials and private codes are never typed from host text.', 'Use credential=email or credential=password, which read the local provider.', retry='never')
             try:check_text_entry(self.agent, element, text)
             except ExecutionBlocked as exc:raise DriverError('CREDENTIAL_FIELD', str(exc), retry='never') from None
@@ -1165,14 +1181,14 @@ def start(platform: str, package: str, serial: str, adb: str = 'adb', title: str
           allowed_packages: list[str] | None = None, project: str = 'General', ticket_key: str = '', account: str = '',
           test_email: str = '', test_password: str = '', reply_detail: str = 'full', covers: list[dict[str, Any]] | None = None,
           allow_purchase: bool = True, allow_delete_account: bool = True, allow_transfer: bool = True,
-          allow_store_checkout: bool = True) -> dict[str, Any]:
+          allow_store_checkout: bool = True, guards: str = '') -> dict[str, Any]:
     _expire()
     try:
         session = DriverSession(platform, package, serial, adb, title, allow_consent, allowed_packages=allowed_packages,
                                 project=project, ticket_key=ticket_key, account=account, test_email=test_email, test_password=test_password,
                                 reply_detail=reply_detail, covers=covers, allow_purchase=allow_purchase,
                                 allow_delete_account=allow_delete_account, allow_transfer=allow_transfer,
-                                allow_store_checkout=allow_store_checkout)
+                                allow_store_checkout=allow_store_checkout, guards=guards)
         snapshot = session.start(launch)
     except DriverError as exc:
         return exc.envelope('session_start')
@@ -1183,7 +1199,7 @@ def start(platform: str, package: str, serial: str, adb: str = 'adb', title: str
     session.tree_reads += 1
     with _REGISTRY:_SESSIONS[session.id] = session
     return ok('session_start', {'session_id': session.id, 'run_id': session.run_id, 'platform': platform, 'package': session.package, 'device': session.serial,
-                                **({'start_url': session.start_url} if session.start_url else {}), 'allow_consent': allow_consent, 'allow_purchase': allow_purchase, 'allow_delete_account': allow_delete_account, 'allow_transfer': allow_transfer, 'allow_store_checkout': allow_store_checkout, 'allowed_packages': session.allowed_packages, 'account': session.account or ('from prompt' if session.account_source == 'prompt' else 'default'), 'reply_detail': session.reply_detail, 'device_clock': session.clock,
+                                **({'start_url': session.start_url} if session.start_url else {}), 'allow_consent': allow_consent, 'allow_purchase': allow_purchase, 'allow_delete_account': allow_delete_account, 'allow_transfer': allow_transfer, 'allow_store_checkout': allow_store_checkout, 'allowed_packages': session.allowed_packages, 'account': session.account or ('from prompt' if session.account_source == 'prompt' else 'default'), 'reply_detail': session.reply_detail, 'guards': session.agent.guards, 'device_clock': session.clock,
                                 **({'covered_cases': [{'case_id': case['id'], 'title': case['title'], 'revision': case['revision'],
                                                        'checkpoints': case['checkpoints']} for case in session.covers.values()]} if session.covers else {}),
                                 'snapshot': snapshot})

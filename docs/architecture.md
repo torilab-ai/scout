@@ -44,7 +44,7 @@ step      stop_request → time_limit → foreground → loading_wait → creden
           → tutorial_gesture → authorize_gesture → record_decision → done → blocked
           → ios_alert_guard → consent_guard → consequential_control_guard → repeat_guard
           → evidence_barrier → ground_target → focus_field → resolve_text → perform_action
-          → settle → step_checkpoints → report_progress → emulator_guard
+          → settle → app_failure_watch → accessibility_audit → step_checkpoints → report_progress → emulator_guard
 
 teardown  evidence_drain → lifecycle_restore → execution_evidence → sandbox_stop → device_close
           → pipeline_report → device_lease_release
@@ -103,6 +103,23 @@ a partial image. After a credential has been used, capture is synchronous again.
 waits up to 1.5 s, because a swipe that changes nothing has reached the end of its
 content. The last poll is returned without an extra observation after the deadline.
 
+### App health: crashes, ANRs and accessibility
+
+`launch_app` notes the device clock before launching (Android). From then on, `app_failure_watch` reads the app's
+crashes and ANRs from logcat. It does so after a step only when the app is no longer in front, or when a system crash or
+ANR dialog shows (about 0.1 s for one `logcat -d -b events -b crash -T <epoch>` read). The failures go on the step as
+`app_failures`. `accessibility_audit` lints the settled screen (`scout_mobile/a11y.py`, pure, no device call besides
+reading the density once). It records findings on the step when they differ from the last screen's.
+
+`Agent.write_result` covers every mode: Jev runs, typed paths and driver sessions. It reads all failures since the
+launch, so a crash the app recovered from by restarting is not missed. It writes them as `result.json`
+`app_failures`, adds one sentence to `notes`, and appends their log lines to `app_logs`. The per-PID log tail misses
+a crashed process, because it no longer exists. The run-level `accessibility` summary merges each step's findings with
+the final screen's.
+
+Both are evidence only and never change the verdict. iOS crash logs are not read (a capability gap), and Web has no
+native tree to lint. Disable either node with `SCOUT_DISABLED_NODES=app_failure_watch,accessibility_audit`.
+
 ### Fixed-step pacing on Android
 
 Typed (fixed-step) actions run in `execution_runtime.Protocol`, not in the nodes above. On Android each step's
@@ -128,6 +145,13 @@ credential, app-boundary, and stale-target guards, plus the lease, sandbox, and
 lifecycle nodes. These are `locked`. `remove`, `replace`, and
 `SCOUT_DISABLED_NODES` refuse them. A plugin can add checks around a locked node
 but cannot bypass it.
+
+The one switch for guards is `SCOUT_GUARDS` (run option `guards`; `on` by default). With `off`, four guards stop
+refusing actions while their nodes stay in place: the store sheet's real-card refusal, the ticket spend limit
+(`consequential_control_guard`), the credential-typing refusals (`check_text_entry` and the password check in
+`check_action`, and driver `mobile_type` text), and the app boundary (`app_boundary`, the saved path's `Boundary`, and
+the driver's in-app and System UI checks). Consent, purchase, deletion and transfer keep their own `allow_*` flags. The
+no-progress guard and credential redaction are unchanged. `result.json` records `guards`, and its notes say when they were off.
 
 The `decide` node is the replaceable **decision agent** slot. A replacement must
 set `decision`, `op`, `selected`, `public`, and `loop_started`. The decision dict

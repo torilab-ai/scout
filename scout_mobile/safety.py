@@ -28,11 +28,12 @@ def store_payment_sheet(text:str,ios_alert:bool=False,foreground:str='')->bool:
     """A store payment sheet: Google Play in front, a test-payment marker, or an iOS system alert about the store."""
     return foreground==STORE_PACKAGE or test_payment(text) or bool(ios_alert and STORE_SHEET_TEXT.search(text))
 
-def store_refusal(label:str,text:str,allow_store_checkout:bool)->str:
-    """Why a control on the store payment sheet is refused, or '' when it may be tapped."""
+def store_refusal(label:str,text:str,allow_store_checkout:bool,require_test_payment:bool=True)->str:
+    """Why a control on the store payment sheet is refused, or '' when it may be tapped. require_test_payment is
+    False only when the run's guards are off (SCOUT_GUARDS=off): then a real payment method is not refused."""
     if STORE_SHEET_EXIT.fullmatch(label):return ''
     if not allow_store_checkout:return 'Store checkout is refused for this run (allow_store_checkout=false)'
-    if not test_payment(text):return 'This store sheet shows no test payment (sandbox or test card), so it would charge a real payment method'
+    if require_test_payment and not test_payment(text):return 'This store sheet shows no test payment (sandbox or test card), so it would charge a real payment method'
     return ''
 
 def money_refusal(label:str,allow_purchase:bool,allow_delete_account:bool=True,allow_transfer:bool=True)->str:

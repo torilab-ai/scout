@@ -23,6 +23,8 @@ from .execution_runtime import Boundary, Protocol, ExecutionBlocked, Observation
 from .capabilities import BUILD_IDENTITY
 from .device_lease import DeviceLease
 from .log_bounds import bound_log_tail
+from .a11y import audit as accessibility_audit, merge as merge_accessibility
+from .app_failures import SYSTEM_DIALOG, describe as describe_failures, log_section, parse as parse_failures
 
 # Re-exported for existing importers; the policy lives in safety.py.
 from .safety import (GUARD_TEXT, RISKY, CONSENT_GATE, CONSENT_ACTION, EMAIL_VALUE, EMAIL_FIELD, PASSWORD_FIELD,
@@ -57,6 +59,9 @@ class RunConfig:
     allow_delete_account:bool=True
     allow_transfer:bool=True
     allow_store_checkout:bool=True
+    # 'on' or 'off'; empty reads SCOUT_GUARDS (default on). Off skips the real-card store refusal, the ticket spend
+    # limit, the credential-typing refusals and the app boundary. Consent/purchase/deletion/transfer keep their flags.
+    guards:str=''
     mcp_host_text:bool=False
     # Unattended batch: the text model answers ordinary text prompts, because no person or MCP host is watching.
     auto_text:bool=False
@@ -103,6 +108,9 @@ class Agent:
         self.unique_value=time.strftime('%m%d%H%M%S')
         if self.execution:self.execution=with_unique(self.execution,self.unique_value)
         self.authorizations=validate_authorizations(config.authorizations,self.execution)
+        self.guards=(config.guards or getenv('SCOUT_GUARDS') or 'on').strip().lower()
+        if self.guards not in {'on','off'}:raise ValueError('guards (SCOUT_GUARDS) must be on or off.')
+        self.guards_on=self.guards=='on'
         self.boundary=Boundary(self) if self.execution else None
         self.protocol=None
         self.lifecycle=None
@@ -142,7 +150,7 @@ class Agent:
         self.test_email=config.test_email or getenv('SCOUT_TEST_EMAIL','')
         self.test_password=config.test_password or getenv('SCOUT_TEST_PASSWORD','')
         self.secrets=[s for s in (self.test_email,self.test_password) if s]
-        if self.execution and self.redact_object(self.execution)!=self.execution:
+        if self.guards_on and self.execution and self.redact_object(self.execution)!=self.execution:
             raise ValueError('Execution definitions cannot contain locally configured credential values.')
         self.checkpoints=self.redact_object(self.checkpoints)
         self.checkpoint_verdicts=self.redact_object(self.checkpoint_verdicts)
@@ -151,6 +159,11 @@ class Agent:
         self._pause_started:float|None=None
         self._evidence_pool:ThreadPoolExecutor|None=None
         self._pending_screenshots:list[tuple[str,Future]]=[]
+        # App health: crashes/ANRs read from logcat since the app was launched (Android), and accessibility findings.
+        self.failure_since:float|None=None
+        self._failures_seen:set[tuple[str,int]]=set()
+        self.accessibility_found:list[dict[str,Any]]=[]
+        self.last_accessibility:dict[str,Any]|None=None
         if self.execution:
             from .lifecycle import Lifecycle
             self.protocol=Protocol(self)
@@ -445,16 +458,26 @@ class Agent:
                 status='Inconclusive'
                 reason+=' Sandbox evidence incomplete: required rule hits missing or proxy requests blocked. This does not establish an app bug.'
         reason+=run_note(status,case.get('preconditions'))
+        if not self.guards_on:
+            reason+=(' Guards were off (SCOUT_GUARDS=off): the real-card store refusal, the ticket spend limit, the '
+                     'credential-typing refusals and the app boundary were not applied.')
         replay=self.replay_summary()
         if replay and replay['mode']=='handed_off':
             reason+=f" Saved path: {replay['replayed']} of {replay['total']} actions replayed, then the decision agent took over ({replay['stop_reason']} at {replay['action_id']})."
         elif replay and replay['mode']=='stopped':
             reason+=f" Saved path stopped ({replay['stop_reason']}) at action {replay['stopped_at']} of {replay['total']} ({replay['action_id']})."
+        failures=self.app_failures()
+        if failures:reason+=' '+describe_failures(failures,self.failure_since or 0.0)
         reason_code=self.reason_code(status,reason)
         if self.verified_account:reason+=f" Verified account: {self.verified_account['username']} (from {self.verified_account['source']})."
         if status!='Passed':reason+=f' Reason code: {reason_code}.'
         device_info=self.capture_device_info()
-        result={'suite':self.redact(str(case.get('suite','Prompt runs'))),'ticket_key':self.redact(str(case.get('ticket_key',''))),'preconditions':self.redact(str(case.get('preconditions',''))),'starting_conditions':self.redact_object(self.starting_conditions),'starting_condition_results':self.redact_object(self.starting_condition_results),'checkpoints':self.checkpoints,'checkpoint_results':list(self.checkpoint_verdicts.values()),'schema_version':1,'source':f'Scout {self.platform} runner','case_id':case.get('id'),'revision':case.get('revision'),'project':self.redact(str(case.get('project','General'))),'case_title':self.redact(str(case.get('title',''))),'goal':self.redact(str(case.get('goal',''))),'case_steps':self.redact(str(case.get('steps',''))),'expected_result':self.redact(str(case.get('expected',''))),'package':self.config.package,'platform':self.platform,'device':self.config.serial,'build':device_info.get('app_version','unknown'),'device_info':device_info,'app_logs':self.capture_app_logs(),'status':status,'notes':self.redact(reason),'expected_text':self.redact(self.config.expected_text),'observed_text':self.redact(screen.text) if screen else '','verification':self.redact_object(self.verification),'elapsed_ms':self.elapsed_ms(),'steps':self.history,'created':datetime.now(timezone.utc).isoformat(),'credential_values_recorded':False,'reason_code':reason_code,'verified_account':self.verified_account}
+        accessibility=merge_accessibility(self.accessibility_found+([self.accessibility(screen)] if screen else []))
+        app_logs=self.capture_app_logs()
+        if failures:app_logs=(app_logs.rstrip('\n')+'\n' if app_logs else '')+log_section(failures)
+        result={'suite':self.redact(str(case.get('suite','Prompt runs'))),'ticket_key':self.redact(str(case.get('ticket_key',''))),'preconditions':self.redact(str(case.get('preconditions',''))),'starting_conditions':self.redact_object(self.starting_conditions),'starting_condition_results':self.redact_object(self.starting_condition_results),'checkpoints':self.checkpoints,'checkpoint_results':list(self.checkpoint_verdicts.values()),'schema_version':1,'source':f'Scout {self.platform} runner','case_id':case.get('id'),'revision':case.get('revision'),'project':self.redact(str(case.get('project','General'))),'case_title':self.redact(str(case.get('title',''))),'goal':self.redact(str(case.get('goal',''))),'case_steps':self.redact(str(case.get('steps',''))),'expected_result':self.redact(str(case.get('expected',''))),'package':self.config.package,'platform':self.platform,'device':self.config.serial,'build':device_info.get('app_version','unknown'),'device_info':device_info,'app_logs':app_logs,'status':status,'notes':self.redact(reason),'expected_text':self.redact(self.config.expected_text),'observed_text':self.redact(screen.text) if screen else '','verification':self.redact_object(self.verification),'elapsed_ms':self.elapsed_ms(),'steps':self.history,'created':datetime.now(timezone.utc).isoformat(),'credential_values_recorded':False,'guards':self.guards,'reason_code':reason_code,'verified_account':self.verified_account}
+        if failures:result['app_failures']=failures
+        if accessibility:result['accessibility']=accessibility
         if sandbox_report:
             result['sandbox']=sandbox_report
             result['sandbox_scenario']=self.sandbox_session.scenario
@@ -503,6 +526,44 @@ class Agent:
             result['notes']=result.get('notes','')+'\nEvidence: '+error
             (self.output/'result.json').write_text(json.dumps(result,indent=2,ensure_ascii=False)+'\n',encoding='utf-8')
         return result
+
+    def start_failure_watch(self)->None:
+        """Note the device clock before the app is launched: crashes and ANRs are read from the log from here on."""
+        if self.platform!='Android' or self.failure_since is not None:return
+        try:self.failure_since=self.device.epoch()
+        except Exception:self.failure_since=None
+
+    def app_failure_suspected(self,screen:Screen,foreground:str)->bool:
+        """A cheap trigger for a log read: the app is no longer in front, or a system crash or ANR dialog shows."""
+        if self.platform!='Android' or self.failure_since is None:return False
+        return foreground!=self.config.package or bool(SYSTEM_DIALOG.search(screen.text))
+
+    def app_failures(self,new_only:bool=False)->list[dict[str,Any]]:
+        """Crashes and ANRs of the app since start_failure_watch (Android); [] when unknown. new_only leaves out the
+        ones an earlier call returned."""
+        if self.platform!='Android' or self.failure_since is None:return []
+        try:found=parse_failures(self.device.failure_log(self.failure_since),self.config.package,self.failure_since)
+        except Exception:return []
+        if new_only:found=[item for item in found if (item['kind'],item['pid']) not in self._failures_seen]
+        self._failures_seen.update((item['kind'],item['pid']) for item in found)
+        return self.redact_object(found)
+
+    def accessibility(self,screen:Screen)->dict[str,Any]|None:
+        """Accessibility lint of a native screen (unnamed controls, small touch targets); None when it passes."""
+        if self.platform not in {'Android','iOS'} or not screen.xml:return None
+        try:
+            density=self.device.density() if self.platform=='Android' else 0
+            found=accessibility_audit(self.platform,screen.xml,screen.width,screen.height,density,self.config.package)
+        except Exception:return None  # the lint must never break a run
+        return self.redact_object(found) if found else None
+
+    def note_accessibility(self,screen:Screen)->dict[str,Any]|None:
+        """The screen's findings when they differ from the last screen's (so one screen is reported once), else None."""
+        found=self.accessibility(screen)
+        new=found if found and found!=self.last_accessibility else None
+        self.last_accessibility=found
+        if new:self.accessibility_found.append(new)
+        return new
 
     def capture_device_info(self)->dict[str,str]:
         if self.platform!='Android':

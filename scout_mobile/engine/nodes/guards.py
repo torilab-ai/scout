@@ -122,6 +122,7 @@ class AppBoundary(Node):
     requires=('foreground',)
     def run(self,ctx:RunContext):
         agent=ctx.agent;foreground=ctx.foreground
+        if not getattr(agent,'guards_on',True):return None  # SCOUT_GUARDS=off: the run may act in any app
         store=agent.config.allow_store_checkout and ctx.screen is not None and test_payment(ctx.screen.text)
         if agent.platform=='iOS':
             ctx.screen=agent.device.observe()
@@ -248,7 +249,7 @@ class ConsequentialControlGuard(Node):
         if not selected:return None
         ios_alert=agent.platform=='iOS' and agent.device.has_alert(ctx.screen)
         if store_payment_sheet(ctx.screen.text,ios_alert,getattr(ctx,'foreground','') or ''):
-            reason=store_refusal(selected.label,ctx.screen.text,agent.config.allow_store_checkout)
+            reason=store_refusal(selected.label,ctx.screen.text,agent.config.allow_store_checkout,getattr(agent,'guards_on',True))
             if reason:
                 agent.history.append(ctx.entry)
                 return ctx.finish('Execution error',f'Runner stopped on the store payment sheet ({reason}): {selected.label}')
@@ -257,7 +258,7 @@ class ConsequentialControlGuard(Node):
         if reason:
             agent.history.append(ctx.entry)
             return ctx.finish('Execution error',f'Runner stopped before a consequential control ({reason}): {selected.label}')
-        reason=spend_refusal(selected.label,agent.history,agent.config.spend_labels,agent.config.spend_limit)
+        reason=spend_refusal(selected.label,agent.history,agent.config.spend_labels,agent.config.spend_limit) if getattr(agent,'guards_on',True) else ''
         if reason:
             agent.history.append(ctx.entry|{'error':reason});agent.stop_code='spend_not_approved'
             return ctx.finish('Blocked',f'Runner stopped before a control that spends tickets. {reason}: {selected.label}')

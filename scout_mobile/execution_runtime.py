@@ -98,11 +98,16 @@ def selector_matches(element,selector):
 class Boundary:
     def __init__(self,agent):
         self.agent=agent;self.target=agent.config.package;self.current=self.target
+        # SCOUT_GUARDS=off: follow the foreground without checking it, and authorize every action.
+        self.enforce=getattr(agent,'guards_on',True)
         self.flows={f['package']:f for f in agent.execution['external_flows']}
         self.active=None;self.entered=0;self.count=0;self.return_verified=True
         checkout={e['destination_package'] for e in agent.execution['purchase_entries']}
         self.checkout=checkout|{'com.android.vending'}
     def check(self,package,screen):
+        if not self.enforce:
+            self.current=package or self.current;self.active=None;self.return_verified=True
+            return
         now=time.monotonic()
         if not package:raise ExecutionBlocked('Unknown foreground package; no action allowed.')
         if self.active and (now-self.entered)*1000>self.active['max_duration_ms']:
@@ -120,7 +125,7 @@ class Boundary:
         elif not self.active:
             raise ExecutionBlocked('External package has no approved entry transition.')
     def authorize(self,operation,element=None):
-        if self.current==self.target:return
+        if self.current==self.target or not self.enforce:return
         flow=self.active
         if operation in {'OBSERVE','WAIT','DONE'}:return
         if self.count>=flow['max_actions']:raise ExecutionBlocked('External action budget exhausted.')
@@ -134,7 +139,8 @@ class Boundary:
 
 
 def check_text_entry(agent,element,text):
-    """Typed text is ordinary case data: never a credential, a private code or a credential field."""
+    """Typed text is ordinary case data: never a credential, a private code or a credential field (unless guards are off)."""
+    if not getattr(agent,'guards_on',True):return
     if is_credential_field(element) or PRIVATE_CODE_FIELD.search(f'{element.label} {element.resource_id}'):
         raise ExecutionBlocked('Typed actions cannot enter credentials or private codes.')
     if any(secret and secret in text for secret in agent.secrets):
@@ -144,18 +150,19 @@ def check_text_entry(agent,element,text):
 def check_action(agent,operation,element,screen,purchase=False):
     from .safety import money_refusal,spend_refusal
     label=element.label if element else ''
-    if element and (element.password or (element.role=='textbox' and operation not in {'TYPE_TEXT','CLEAR_TEXT','SUBMIT'})):
+    guarded=getattr(agent,'guards_on',True)
+    if element and ((guarded and element.password) or (element.role=='textbox' and operation not in {'TYPE_TEXT','CLEAR_TEXT','SUBMIT'})):
         raise ExecutionBlocked('Typed actions cannot enter credentials or arbitrary text.')
     if agent.consent_confirmation_required(label,screen.text) and not agent.config.allow_consent:
         raise ExecutionBlocked('Explicit consent authorization is required.')
     reason=money_refusal(label,agent.config.allow_purchase or purchase,agent.config.allow_delete_account,agent.config.allow_transfer) if element else ''
     if reason:
         raise ExecutionBlocked(f'Consequential control remains blocked ({reason}): '+agent.redact(label))
-    reason=spend_refusal(label,agent.history,agent.config.spend_labels,agent.config.spend_limit) if operation in {'TAP','TAP_BURST'} else ''
+    reason=spend_refusal(label,agent.history,agent.config.spend_labels,agent.config.spend_limit) if guarded and operation in {'TAP','TAP_BURST'} else ''
     if reason:
         blocked=ExecutionBlocked(f'Consequential control remains blocked ({reason}): '+agent.redact(label));blocked.code='spend_not_approved'
         raise blocked
-    if operation=='TAP_BURST' and (agent.consent_confirmation_required(label,screen.text) or agent.boundary.current!=agent.config.package):
+    if operation=='TAP_BURST' and (agent.consent_confirmation_required(label,screen.text) or (guarded and agent.boundary.current!=agent.config.package)):
         raise ExecutionBlocked('Burst is not allowed for consent or external controls.')
     agent.boundary.authorize(operation,element)
 
