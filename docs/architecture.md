@@ -21,7 +21,7 @@ module has no layer.
 | 4 | runtime_services | Side services a run can start | `sandbox*`, `sandbox_variants`, `run_analysis` |
 | 5 | engine | Run orchestration | `engine/` (pipeline + nodes), `agent`, `execution_runtime`, `lifecycle`, `device_lease`, `capabilities`, `driver` (host-driven sessions) |
 | 6 | application | Jobs, sessions, dashboard sync | `dashboard_client`, `dashboard_runtime`, `dashboard_jobs`, `batch`, `library_sessions` |
-| 7 | interfaces | Entry points | `__main__` (CLI), `mcp_server`, `local_server` |
+| 7 | interfaces | Entry points | `__main__` (CLI), `mcp_server` (the `scout-mcp` entry point), `mcp_tools` (the MCP tools, one module per group: devices, cases, blocks, runs, review, accounts, sandbox, design, session; `app` holds the server object and shared helpers), `local_server` |
 
 Known exception: `capabilities.diagnose()` reaches into the application layer to
 report dashboard and job health. It is listed in `ALLOWED_UPWARD` and should move

@@ -21,6 +21,7 @@ from scout_mobile.device import AndroidDevice
 from scout_mobile.execution_runtime import Boundary, Protocol
 from scout_mobile.execution_contract import check_support, validate_execution
 from scout_mobile.mcp_server import _normalize_case_item, get_setup_block, list_setup_blocks, run_setup_block, save_setup_block
+from checks.tool_patch import patch_tools
 
 PKG = 'com.example.synthetic'
 
@@ -352,9 +353,9 @@ class ChainAndMapTest(BlockStoreCase):
         # run_setup_block once crashed before the device because _run_case lost its replay argument.
         save_setup_block(step2_block(), 0)
         from scout_mobile import mcp_server
-        with mock.patch.object(mcp_server, '_select_device', return_value='phone'), mock.patch.object(mcp_server, 'Agent') as agent, \
-                mock.patch.object(mcp_server, '_drive_mcp_agent', return_value={}), mock.patch.object(mcp_server, '_mcp_agent_response', return_value={'ok': True}), \
-                mock.patch.object(mcp_server, 'load_local_env'):
+        with patch_tools('_select_device', return_value='phone'), patch_tools('Agent') as agent, \
+                patch_tools('_drive_mcp_agent', return_value={}), patch_tools('_mcp_agent_response', return_value={'ok': True}), \
+                patch_tools('load_local_env'):
             self.assertEqual(run_setup_block('create_step2', PKG, 'phone', shared_params={'avatar_name': 'Mio'}), {'ok': True})
         self.assertEqual(agent.call_args.args[0].replay, 'heal')
 

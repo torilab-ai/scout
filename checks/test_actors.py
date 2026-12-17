@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from scout_mobile import actors, mcp_server, uat_accounts
+from checks.tool_patch import patch_tools
 
 STYLES = mcp_server.AVATAR_STYLES
 URL = 'postgresql://reader:S3cret%21@uat-db.example.internal:5432/twomi_uat'
@@ -238,8 +239,8 @@ class ToolTest(unittest.TestCase):
     def test_check_before_run_works_without_the_database(self):
         saved = [case('Signed in', 'TC-1-01'), case('Guest', 'TC-1-02')]
         client = SimpleNamespace(request=lambda path: saved)
-        with patch.object(mcp_server, 'load_local_env'), patch.object(mcp_server, '_library_dashboard', return_value=client), \
-                patch.object(mcp_server, '_suite_cases', return_value=saved), patch.object(actors, 'accounts', return_value={'creator': ['qa_one']}), \
+        with patch_tools('load_local_env'), patch_tools('_library_dashboard', return_value=client), \
+                patch_tools('_suite_cases', return_value=saved), patch.object(actors, 'accounts', return_value={'creator': ['qa_one']}), \
                 patch.object(actors, '_scoped', lambda path: path.parent / 'workspaces' / 'twomi-uat' / path.name), \
                 patch.dict(os.environ, {'SCOUT_UAT_DB_URL': '', 'SCOUT_ACCOUNT_CREATOR_EMAIL': '', 'JEV_ACCOUNT_CREATOR_EMAIL': ''}):
             report = mcp_server.check_before_run('00000000-0000-4000-8000-000000000001', 'P', 'S', 'Android')
@@ -255,7 +256,7 @@ class LoginsMissingTest(unittest.TestCase):
                         {'actor': 'newcomer', 'account': 'own_pw'}, {'actor': 'guest', 'account': None}]}
 
     def run_check(self, usable, env=None):
-        with patch.object(mcp_server, 'fixed_uat_passwords', lambda: ['Shared-1']), \
+        with patch_tools('fixed_uat_passwords', lambda: ['Shared-1']), \
                 patch.object(mcp_server.account_switch, 'loginnable', lambda names: set(usable) & set(names)), \
                 patch.dict(os.environ, {'SCOUT_ACCOUNT_NEWCOMER_EMAIL': '', 'JEV_ACCOUNT_NEWCOMER_EMAIL': '', **(env or {})}):
             return mcp_server._logins_missing(self.REPORT, {'guest'})

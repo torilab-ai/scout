@@ -6,6 +6,8 @@ from pathlib import Path
 from unittest import mock
 
 from scout_mobile import dashboard_client, driver, mcp_server
+from checks.tool_patch import patch_tools
+from scout_mobile.mcp_tools import app as mcp_tools_app
 
 WORKSPACE = '11111111-1111-4111-8111-111111111111'
 CASE = '22222222-2222-4222-8222-222222222222'
@@ -165,7 +167,7 @@ class SyncLocalRunTest(unittest.TestCase):
                 'starting_conditions': {'login_state': 'any', 'required_data': []}, 'sandbox': None, 'execution': None}
         for change, message in (({}, ''), ({'platform': 'iOS'}, 'not this session'), ({'checkpoints': []}, 'no checkpoints'), ({'sandbox': {'id': 's'}}, 'fixtures'),
                                 ({'execution': {'temporal_assertions': [{}]}}, 'timed')):
-            with mock.patch.object(mcp_server, '_library_dashboard', return_value=mock.Mock(request=mock.Mock(return_value=[{**case, **change}]))):
+            with patch_tools('_library_dashboard', return_value=mock.Mock(request=mock.Mock(return_value=[{**case, **change}]))):
                 if message:
                     with self.assertRaisesRegex(ValueError, message):mcp_server._covered_cases([CASE], 'Android', 'com.example')
                 else:
@@ -213,7 +215,7 @@ class SyncLocalRunTest(unittest.TestCase):
 
     def test_not_run_reason_is_a_labeled_note(self):
         client = mock.Mock()
-        with mock.patch.object(mcp_server, '_library_dashboard', return_value=client):
+        with patch_tools('_library_dashboard', return_value=client):
             mcp_server.record_not_run_reason(WORKSPACE, CASE, 'needs_live_event', 'Nobody was on air.')
             with self.assertRaises(ValueError):mcp_server.record_not_run_reason(WORKSPACE, CASE, 'other', '  ')
         self.assertEqual(client.request.call_args.args[1]['body'], '[Assistant analysis]\nNot run: needs a live event. Nobody was on air.')
@@ -229,11 +231,11 @@ class SyncLocalRunTest(unittest.TestCase):
         self.assertEqual(client.request.call_args.args[1]['body'], '[Scout]\nNot run: the suite stopped because "TC01" was blocked before reaching this case.')
 
     def test_failure_is_reported_not_raised(self):
-        with mock.patch.object(mcp_server, '_library_dashboard', side_effect=ValueError('Local dashboard unavailable.')):
+        with patch_tools('_library_dashboard', side_effect=ValueError('Local dashboard unavailable.')):
             self.assertIn('Local dashboard unavailable', mcp_server._sync_finished('run1')['sync_error'])
 
     def test_imports_never_write_to_the_dashboard(self):
-        self.assertFalse(mcp_server.AUTO_SYNC)
+        self.assertFalse(mcp_tools_app.AUTO_SYNC)
         self.assertIsNone(driver.on_session_end)
 
 
