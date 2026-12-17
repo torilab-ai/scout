@@ -90,7 +90,7 @@ Every scripted case:
 | --- | --- |
 | **ID** | `TC-<ticket number>-<NN>` in derivation order (`TC-123-01`); variants `-07a`, `-07b`. IDs never change once shared; new cases take the next number. |
 | **Priority** | From the risk table: P0 release-critical, P1 regression, P2 low risk. |
-| **Mode** | **MOCK** (needs forced server responses — errors, empty, slow; run by whoever operates the mock/sandbox), **LIVE** (real test-environment data, accounts, payments), **STORE** (Play/App Store or system dialog; the tester confirms on the device), **BE** (backend/ops behaviour the app can't trigger — jobs, migrations, placements; BE/ops triggers, the tester checks the app), **MANUAL** (visual, media, timing judged by eye), **DEV** (logic only a unit test can prove). |
+| **Mode** | **MOCK** (needs forced server responses — errors, empty, slow; run by whoever operates the mock/sandbox), **LIVE** (real test-environment data, accounts, payments), **STORE** (Play/App Store or system dialog; the tester confirms on the device), **BE** (backend/ops behaviour the app can't trigger — jobs, migrations, placements; BE/ops triggers, the tester checks the app), **MANUAL** (visual, media, timing judged by eye), **DEV** (logic only a unit test can prove). Pick a held mode only when the phone really cannot do it: offline or failed sends (network off), analytics on a debug build (logcat), language, backgrounding and visuals judged from a screenshot are LIVE, with those steps written out. |
 | **Negative** | Yes when an error or refusal is the expected outcome. |
 | **Data** | Persona/account and state needed, and any **writes** to the shared backend (messages, reports, purchases). |
 | **Trace** | AC reference, risk id, contract section where relevant. |

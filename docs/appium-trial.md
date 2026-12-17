@@ -59,12 +59,12 @@ The dashboard accepts and displays backend metadata when runs are imported.
 
 ## Per-operation timing harness
 
-`scripts.benchmark_device_speed` times every device operation a step pays for: screen read (ADB and Appium,
+`tooling.bench.device_speed` times every device operation a step pays for: screen read (ADB and Appium,
 split into page source and parse), the driver-mode snapshot (read + foreground package), screenshots, and the
 XPath re-lookup of an observed control. It writes JSON to `runner-output/benchmarks/`.
 
 ```sh
-.venv/bin/python -m scripts.benchmark_device_speed --serial DEVICE_SERIAL --samples 6
+.venv/bin/python -m tooling.bench.device_speed --serial DEVICE_SERIAL --samples 6
 ```
 
 Add `--tap-text "EXACT TEXT"` to also time tap dispatch (UiAutomator2 click gesture against a W3C pointer tap).
@@ -84,7 +84,7 @@ The reads above were taken with the then-default 1000 ms idle wait on a still sc
 Keep the device on one stable screen, with no other automation running:
 
 ```sh
-.venv/bin/python -m scripts.benchmark_android_observation --serial DEVICE_SERIAL --samples 5 --output runner-output/appium-trial/observation-benchmark.json
+.venv/bin/python -m tooling.bench.android_observation --serial DEVICE_SERIAL --samples 5 --output runner-output/appium-trial/observation-benchmark.json
 ```
 
 This measures ADB observations followed by Appium observations, with cold Appium

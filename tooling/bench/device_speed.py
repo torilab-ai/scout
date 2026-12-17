@@ -1,6 +1,6 @@
 """Time each device operation a Scout step pays for, on a real Android device.
 
-Run as: python -m scripts.benchmark_device_speed --serial SERIAL [--samples 5] [--tap-text "Static heading"]
+Run as: python -m tooling.bench.device_speed --serial SERIAL [--samples 5] [--tap-text "Static heading"]
 
 What it measures, on whatever screen is in front:
   observe        hierarchy read + parse, ADB backend and Appium backend (Appium split into source and parse)

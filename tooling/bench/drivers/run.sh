@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Run both drivers one after another on one device, never at the same time, then print the comparison.
-#   tooling/driver-bench/run.sh SERIAL PACKAGE [ROUNDS]
+#   tooling/bench/drivers/run.sh SERIAL PACKAGE [ROUNDS]
 # Start with the app open on the screen that shows the target control (see README.md).
 set -euo pipefail
 serial=${1:?serial}; package=${2:?package}; rounds=${3:-20}
-here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd)
+here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../.." && pwd)
 out="$here/results/$(date +%Y%m%d-%H%M%S)"; mkdir -p "$out"
 
 # Only one UiAutomation client can hold the device: stop whichever driver ran before.

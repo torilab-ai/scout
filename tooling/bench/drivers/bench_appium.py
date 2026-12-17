@@ -3,7 +3,7 @@
 Uses scout_mobile.appium_device.AppiumAndroidDevice as Scout's runner does, so observe() includes Scout's own
 hierarchy parse. Run from the repository root:
 
-    uv run python tooling/driver-bench/bench_appium.py --serial SERIAL --package PKG --out results/appium.json
+    uv run python tooling/bench/drivers/bench_appium.py --serial SERIAL --package PKG --out results/appium.json
 """
 from __future__ import annotations
 
