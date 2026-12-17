@@ -75,10 +75,13 @@ mobile testing workflow for this repository.
   what the ticket expects with `mobile_check` (Scout judges it, with `context_text`
   for the right screen); the session then ends Passed, Failed or Inconclusive from
   those checks. To test a saved case by hand, pass its ID in `case_ids` and check its own checkpoints with
-  `mobile_check` `case_id`, so the result is recorded on that case. A described (`classification`) checkpoint is never
-  judged by a model in driver mode: the check comes back `needs_review` with that step's screenshot. Open it with
-  `get_run_screenshot`, then record your verdict with `review_check`, saying what the image shows; it is labelled as the
-  assistant's on the case and the dashboard. Choose `not_observable` when the image cannot settle it (a transition, an
+  `mobile_check` `case_id`, so the result is recorded on that case. A described (`classification`) checkpoint is first shown to Jev
+  with that step's screenshot: when Jev is confident (0.8 or more) the screen shows the expected result, the check comes
+  back `satisfied` with `judged_by: jev` and you need not open the image. Jev only passes; it never fails a check, and
+  anything it is unsure of comes back `needs_review` with that step's screenshot. Open it with `get_run_screenshot`,
+  then record your verdict with `review_check`, saying what the image shows; it is labelled as the assistant's on the
+  case and the dashboard. You may overrule a Jev pass the same way when you doubt it (a check that depends on earlier
+  screens). `SCOUT_JEV_IMAGE_PASS=off` in `.env` sends every described checkpoint to you. Choose `not_observable` when the image cannot settle it (a transition, an
   order of screens). After a case got through, make it reliable for everyone: replace each checkpoint the screen's text
   proves with an exact-text or `control_state` checkpoint seen in that run (`mark_generated_case_explored`, keeping
   every acceptance criterion covered), and keep only visual ones described. For a session that already

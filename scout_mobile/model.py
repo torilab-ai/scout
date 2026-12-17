@@ -40,10 +40,10 @@ def can_type_into(element:Element,goal:str,history:list[dict[str,Any]])->bool:
 
 class ModelError(RuntimeError):pass
 
-def post_json(url:str,key:str,body:dict[str,Any],timeout:int=30)->dict[str,Any]:
+def post_json(url:str,key:str,body:dict[str,Any],timeout:int=30,headers:dict[str,str]|None=None)->dict[str,Any]:
     payload=json.dumps(body).encode()
     for attempt in range(3):
-        req=urllib.request.Request(url,payload,{'Authorization':f'Bearer {key}','Content-Type':'application/json'},method='POST')
+        req=urllib.request.Request(url,payload,{'Authorization':f'Bearer {key}','Content-Type':'application/json',**(headers or {})},method='POST')
         try:
             with urllib.request.urlopen(req,timeout=timeout) as response:
                 return json.loads(response.read())
