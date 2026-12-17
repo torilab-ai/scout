@@ -562,6 +562,69 @@ class DriverTests(unittest.TestCase):
         with self.assertRaises(driver.DriverError):driver.screenshot(reply['data']['session_id'])
         self.assertNotIn(('hide_keyboard',), fake.calls)
 
+    CHAT = staticmethod(lambda: screen(button('Show messages'), field('Ask anything…', focused=True), button('Send')))
+    CHAT_DOWN = staticmethod(lambda: screen(button('Show messages'), field('Ask anything…', bounds=(0, 2000, 1000, 2100), focused=True), button('Send')))
+    INBOX = staticmethod(lambda: screen(button('Inbox'), button('Conversations'), button('Sora')))
+
+    def review_case(self):
+        return [self.cover(self.point('dot', 'A small red dot is shown next to Show messages', method='classification'))]
+
+    def evidence_keyboard(self, fake, readings, after=None):
+        """keyboard_shown answers from `readings` (then its last value); hide_keyboard records the call and shows `after`."""
+        readings = list(readings)
+        fake.keyboard_shown = lambda: readings.pop(0) if len(readings) > 1 else readings[0]
+        def hide(field=None):
+            fake.calls.append(('hide_keyboard',))
+            if after is not None:fake.current = after
+            readings[:] = [False]
+        fake.hide_keyboard = hide
+
+    def test_evidence_presses_back_only_while_the_keyboard_is_up(self):
+        with patch.object(driver, 'KEYBOARD_SETTLE_SECONDS', 0):
+            # Keyboard up on both reads: Back closes it, the chat stays, and the check is kept on the chat.
+            reply, fake = self.start(self.CHAT(), covers=self.review_case())
+            self.evidence_keyboard(fake, [True, True], after=self.CHAT_DOWN())
+            checked = driver.call(reply['data']['session_id'], 'check', 'check', 'dot', '', case_id=self.CASE)['data']
+            self.assertEqual(fake.calls.count(('hide_keyboard',)), 1)
+            self.assertEqual(checked['verdict'], 'needs_review')
+            self.assertTrue(checked['screenshot'])
+            self.assertIn('Ask anything', json.dumps(checked['snapshot']))
+            # Keyboard already down: no Back at all, and the screen is captured as it is.
+            reply, fake = self.start(self.CHAT_DOWN(), serial='fake-2', covers=self.review_case())
+            self.evidence_keyboard(fake, [False])
+            checked = driver.call(reply['data']['session_id'], 'check', 'check', 'dot', '', case_id=self.CASE)['data']
+            self.assertNotIn(('hide_keyboard',), fake.calls)
+            self.assertNotIn(('back',), fake.calls)
+            self.assertEqual(checked['verdict'], 'needs_review')
+            self.assertTrue(checked['screenshot'])
+
+    def test_a_keyboard_that_closes_itself_gets_no_back(self):
+        # Up at the first read, down a moment later (the app closed it after Send): Scout presses nothing.
+        with patch.object(driver, 'KEYBOARD_SETTLE_SECONDS', 0):
+            reply, fake = self.start(self.CHAT(), covers=self.review_case())
+            self.evidence_keyboard(fake, [True, False], after=self.INBOX())
+            checked = driver.call(reply['data']['session_id'], 'check', 'check', 'dot', '', case_id=self.CASE)['data']
+        self.assertNotIn(('hide_keyboard',), fake.calls)
+        self.assertEqual(checked['verdict'], 'needs_review')
+
+    def test_a_back_that_leaves_the_screen_is_never_judged(self):
+        # The device still said the keyboard was up, but Back reached the app and the chat went to Inbox.
+        with patch.object(driver, 'KEYBOARD_SETTLE_SECONDS', 0):
+            reply, fake = self.start(self.CHAT(), covers=self.review_case())
+            session = reply['data']['session_id']
+            self.evidence_keyboard(fake, [True, True], after=self.INBOX())
+            refused = driver.call(session, 'check', 'check', 'dot', '', case_id=self.CASE)
+        self.assertFalse(refused['ok'])
+        self.assertEqual(refused['error']['code'], 'KEYBOARD_LEFT_SCREEN')
+        self.assertEqual(refused['error']['disposition'], {'delivery': 'delivered', 'retry': 'never'})
+        self.assertIn('Inbox', json.dumps(refused['error'].get('snapshot', refused)))
+        ended, _ = self.covered(session)
+        steps = json.loads((self.root / 'runner-output' / ended['run_id'] / 'trace.json').read_text())
+        hidden = [s for s in steps if s.get('operation') == 'HIDE_KEYBOARD']
+        self.assertEqual(len(hidden), 1)
+        self.assertTrue(hidden[0]['left_screen'])
+        self.assertFalse(any(s.get('operation') == 'CHECK' for s in steps))
+
     def result_of(self, session):
         ended = driver.end(session)['data']
         return ended, json.loads((self.root / 'runner-output' / ended['run_id'] / 'result.json').read_text())
