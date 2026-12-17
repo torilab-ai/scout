@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock, patch
-from scout_mobile.architecture import ALLOWED_UPWARD, LAYER_OF, LAYERS
+from scout_mobile.core.architecture import ALLOWED_UPWARD, LAYER_OF, LAYERS
 from scout_mobile.engine import NEXT_STEP, Node, Pipeline, PipelineError, build_pipeline, default_pipeline
 
 PACKAGE=Path(__file__).resolve().parents[1]/'scout_mobile'
@@ -137,8 +137,8 @@ class PluginRunTests(unittest.TestCase):
         backend.start();self.addCleanup(backend.stop)
 
     def test_plugin_node_runs_each_step_and_run_writes_node_trace(self):
-        from scout_mobile.agent import Agent,RunConfig
-        from scout_mobile.device import Element,Screen
+        from scout_mobile.runner.agent import Agent, RunConfig
+        from scout_mobile.devices.device import Element, Screen
         button=Element('1','button','Next','','Button','',(10,10,200,60),('TAP',),False)
         first=Screen('',[button],'Welcome · Next','first',1080,2340)
         second=Screen('',[],'All set','second',1080,2340)
@@ -150,8 +150,8 @@ class PluginRunTests(unittest.TestCase):
         tap={'operation':'TAP','target':'1','confidence':1,'model':'test','latency_ms':1,'jev':{}}
         done={'operation':'DONE','target':None,'confidence':1,'model':'test','latency_ms':1,'jev':{}}
         marker=Marker()
-        with tempfile.TemporaryDirectory() as directory,patch('scout_mobile.agent.AndroidDevice',return_value=fake),patch('scout_mobile.agent.choose',side_effect=[tap,done]),\
-             patch('scout_mobile.agent.build_pipeline',side_effect=lambda:default_pipeline().insert(marker,after='settle')):
+        with tempfile.TemporaryDirectory() as directory,patch('scout_mobile.runner.agent.AndroidDevice',return_value=fake),patch('scout_mobile.runner.agent.choose',side_effect=[tap,done]),\
+             patch('scout_mobile.runner.agent.build_pipeline',side_effect=lambda:default_pipeline().insert(marker,after='settle')):
             result=Agent(RunConfig('example.app','fake',{'goal':'Reach the end'},Path(directory),expected_text='All set')).run()
             report=json.loads((Path(directory)/'pipeline.json').read_text())
         self.assertEqual(result['status'],'Passed')

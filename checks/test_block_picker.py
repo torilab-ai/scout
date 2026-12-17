@@ -2,8 +2,8 @@
 import unittest
 from unittest import mock
 
-from scout_mobile import block_picker
-from scout_mobile.model import ModelError
+from scout_mobile.judge import block_picker
+from scout_mobile.judge.model import ModelError
 
 
 def block(name, after=''):

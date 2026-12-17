@@ -16,7 +16,7 @@ import re
 import xml.etree.ElementTree as ET
 from typing import Any
 
-from ..device import BOUNDS, IOS_SCROLL_TYPES, Screen
+from ..devices.device import BOUNDS, IOS_SCROLL_TYPES, Screen
 
 RUN_CASE = 'Then run the case:'
 # How far one look goes: swipes per scrollable area, and areas per look.

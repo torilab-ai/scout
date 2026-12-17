@@ -14,9 +14,9 @@ from concurrent.futures import ThreadPoolExecutor
 import zipfile
 from io import BytesIO
 from typing import Any, Literal
-from ..config import ROOT, load_local_env, getenv
-from .. import project_report
-from ..evidence import inventory as evidence_inventory, allowed as evidence_allowed
+from ..core.config import ROOT, load_local_env, getenv
+from ..jobs import project_report
+from ..contracts.evidence import inventory as evidence_inventory, allowed as evidence_allowed
 from .app import _library_dashboard, _read_run_json, _run_directory, mcp
 from .cases import get_test_case, list_test_cases
 from .runs import get_saved_run

@@ -11,14 +11,15 @@ import re
 import threading
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from .agent import Agent, RunConfig
-from . import code_version, dashboard_jobs
-from .evidence import inventory as evidence_inventory, allowed as evidence_allowed
-from .config import ROOT, load_local_env, getenv, default_package
-from .devices import connected
-from .branding import PRODUCT_NAME
-from .capabilities import capabilities, negotiate_case
-from .execution_contract import check_support, validate_authorizations
+from .runner.agent import Agent, RunConfig
+from .core import code_version
+from .jobs import dashboard_jobs
+from .contracts.evidence import inventory as evidence_inventory, allowed as evidence_allowed
+from .core.config import ROOT, load_local_env, getenv, default_package
+from .devices.inventory import connected
+from .core.branding import PRODUCT_NAME
+from .runner.capabilities import capabilities, negotiate_case
+from .contracts.execution_contract import check_support, validate_authorizations
 
 
 load_local_env()
@@ -89,7 +90,7 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/health":
             # `root` lets clients detect a bridge started from another Scout checkout (different sandbox CA and outputs).
             # `code` and `pid` let Scout restart a bridge started from older code once nothing is running on it.
-            from .library_sessions import SESSIONS
+            from .jobs.library_sessions import SESSIONS
             with SESSIONS.lock:
                 sessions_running = sum(item.get('status') in {'running', 'awaiting_input', 'stopping'} for item in SESSIONS.items.values())
             self._json(200, {"status": "ready", "capabilities": capabilities("Android",getenv("SCOUT_ANDROID_DRIVER") or "appium"), "run_lock_held": any(run_locks_held().values()), "run_locks_held": run_locks_held(), "root": str(ROOT),
@@ -98,7 +99,7 @@ class Handler(BaseHTTPRequestHandler):
         session_match = re.fullmatch(r'/library-sessions/([A-Za-z0-9_-]{1,80})',parsed.path)
         if session_match:
             try:
-                from .library_sessions import SESSIONS
+                from .jobs.library_sessions import SESSIONS
                 value=SESSIONS.snapshot(session_match.group(1))
                 self._json(200 if value else 404,value or {'error':'Saved-library session not found.'})
             except (ValueError,OSError) as exc:
@@ -106,7 +107,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/sandbox":
             try:
-                from .sandbox import diagnose, list_scenarios
+                from .sandbox.fixtures import diagnose, list_scenarios
                 self._json(200, {"diagnostics": diagnose(), "scenarios": list_scenarios()})
             except (ValueError, OSError) as exc:
                 self._json(400, {"error": str(exc)[:300]})
@@ -114,7 +115,7 @@ class Handler(BaseHTTPRequestHandler):
         recording_match = re.fullmatch(r"/sandbox/recordings/([A-Za-z0-9_-]{1,60})", parsed.path)
         if parsed.path == "/sandbox/recordings" or recording_match:
             try:
-                from .sandbox_recording import MANAGER, list_recordings
+                from .sandbox.recording import MANAGER, list_recordings
                 value = MANAGER.get(recording_match.group(1), parse_qs(parsed.query).get('bodies', ['1'])[0] != '0') if recording_match else {'recordings': list_recordings()}
                 self._json(200, value)
             except (ValueError, OSError) as exc:
@@ -191,7 +192,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('Request must contain at most 1 MB of JSON.')
                 packet=json.loads(self.rfile.read(int(length)))
                 if not isinstance(packet,dict):raise ValueError('Expected a JSON object.')
-                from .library_sessions import SESSIONS
+                from .jobs.library_sessions import SESSIONS
                 # Batches have their own path, so an outdated bridge refuses them instead of ignoring the accounts or the ticket limit.
                 if (path=='/batch-sessions')!=bool(packet.get('actor_plan') or packet.get('keep_going')) and not session_match:raise ValueError('Batch runs and only batch runs use /batch-sessions.')
                 value=SESSIONS.start(packet,run_lock) if not session_match else SESSIONS.respond(session_match.group(1),packet.get('text'),session_match.group(2)=='stop')
@@ -208,7 +209,7 @@ class Handler(BaseHTTPRequestHandler):
                 packet = json.loads(self.rfile.read(int(length)))
                 if not isinstance(packet, dict):
                     raise ValueError('Expected a JSON object.')
-                from .sandbox_recording import MANAGER, draft
+                from .sandbox.recording import MANAGER, draft
                 if not recording_match:
                     value = MANAGER.start(packet)
                 elif recording_match.group(2) == 'stop':
@@ -226,7 +227,7 @@ class Handler(BaseHTTPRequestHandler):
                 length = self.headers.get("Content-Length", "")
                 if not length.isdigit() or int(length) > MAX_BODY:
                     raise ValueError("Request must contain at most 1 MB of JSON.")
-                from .sandbox import save_scenario, prepare_certificate
+                from .sandbox.fixtures import save_scenario, prepare_certificate
                 packet = json.loads(self.rfile.read(int(length)))
                 self._json(200, prepare_certificate() if path.endswith("/certificate") else save_scenario(packet))
             except (ValueError, UnicodeDecodeError, OSError) as exc:
@@ -238,7 +239,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not length.isdigit() or int(length) > MAX_BODY:
                     raise ValueError("Request must contain at most 1 MB of JSON.")
                 packet = json.loads(self.rfile.read(int(length)))
-                from .platform_comparison import assess
+                from .judge.platform_comparison import assess
                 self._json(200, assess(packet))
             except (ValueError, UnicodeDecodeError) as exc:
                 self._json(400, {"error": str(exc)[:300]})
@@ -353,9 +354,9 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
-        from .library_sessions import SESSIONS
+        from .jobs.library_sessions import SESSIONS
         SESSIONS.stop_active()
-        from .sandbox_recording import MANAGER
+        from .sandbox.recording import MANAGER
         MANAGER.stop_active()
         server.server_close()
 

@@ -22,7 +22,7 @@ import time
 from concurrent.futures import TimeoutError as FutureTimeout
 from threading import Lock
 from typing import Any, Callable
-from ..device import DeviceError
+from ..devices.device import DeviceError
 from .common import *  # noqa: F401,F403  (the old driver module's names)
 from .common import _SYNC_POOL, _block_state_path, _brief_check, _brief_dashboard, _read_block_state, _write_block_state  # noqa: F401
 from .session import DriverSession
@@ -85,7 +85,7 @@ def call(session_id: str, command: str, method: str, *args: Any, **kwargs: Any) 
     with _REGISTRY:session = _SESSIONS.get(session_id)
     if session is None:
         return DriverError('SESSION_NOT_FOUND', 'No active driver session has that ID.', 'Start a session with mobile_session_start.', retry='never').envelope(command)
-    from ..scope import using
+    from ..core.scope import using
     with session.lock, using(getattr(session, 'workspace_id', '')):
         session.last_used = time.monotonic()
         try:

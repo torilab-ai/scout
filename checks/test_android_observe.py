@@ -1,7 +1,7 @@
 import unittest
 from subprocess import CompletedProcess
 
-from scout_mobile.device import AndroidDevice, DeviceError
+from scout_mobile.devices.device import AndroidDevice, DeviceError
 
 STALE = '<hierarchy><node text="Stale screen" bounds="[0,0][10,10]" class="android.widget.TextView"/></hierarchy>'
 
@@ -52,7 +52,7 @@ class AndroidObserveTest(unittest.TestCase):
             return original(*args, **kwargs)
         files_written = []
         device.command = command
-        import scout_mobile.device as d
+        import scout_mobile.devices.device as d
         sleep, d.time.sleep = d.time.sleep, (lambda _s: None)
         try:
             screen = device.observe(retries=1)

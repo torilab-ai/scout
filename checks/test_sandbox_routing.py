@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
-from scout_mobile import sandbox_routing as routing
+from scout_mobile.sandbox import routing as routing
 
 
 class FakeAdb:
@@ -35,7 +35,7 @@ class SandboxRoutingTests(unittest.TestCase):
             item.start();self.addCleanup(item.stop)
 
     def run_with(self,adb,action,*args):
-        with patch('scout_mobile.sandbox_routing.subprocess.run',side_effect=adb):
+        with patch('scout_mobile.sandbox.routing.subprocess.run',side_effect=adb):
             return getattr(routing,action)('SERIAL1',*args)
 
     def test_up_then_down_restores_the_original_proxy_and_only_its_tunnels(self):
@@ -63,7 +63,7 @@ class SandboxRoutingTests(unittest.TestCase):
 
     def test_unknown_device_and_bad_ports_are_refused_before_changing_anything(self):
         adb=FakeAdb()
-        with self.assertRaises(routing.RoutingError),patch('scout_mobile.sandbox_routing.subprocess.run',side_effect=adb):
+        with self.assertRaises(routing.RoutingError),patch('scout_mobile.sandbox.routing.subprocess.run',side_effect=adb):
             routing.up('OTHER',[])
         with self.assertRaises(routing.RoutingError):self.run_with(adb,'up',[80])
         self.assertEqual(adb.proxy,'null')

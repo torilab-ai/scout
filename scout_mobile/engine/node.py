@@ -15,8 +15,8 @@ import time
 from typing import TYPE_CHECKING, Any, ClassVar
 
 if TYPE_CHECKING:
-    from ..agent import Agent
-    from ..device import Element, Screen
+    from ..runner.agent import Agent
+    from ..devices.device import Element, Screen
 
 STAGES=('setup','step','teardown')
 ROLES=('resource','perception','guard','decision','action','verification','reporting')

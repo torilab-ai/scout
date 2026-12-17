@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scout_mobile import design_reference
-from scout_mobile.evidence import allowed
+from scout_mobile.services import design_reference
+from scout_mobile.contracts.evidence import allowed
 from checks.tool_patch import patch_tools
 
 PNG = bytes.fromhex('89504e470d0a1a0a0000000d4948445200000001000000010806000000'
@@ -113,7 +113,7 @@ class DesignComparisonTests(unittest.TestCase):
                 try:os.close(fd)
                 except OSError:pass
             from pathlib import Path
-            from scout_mobile import design_reference
+            from scout_mobile.services import design_reference
             print(design_reference.render({str(folder / 'Exclusive.dc.html')!r}, Path({str(self.run / 'design-01.png')!r}), screen='V6', settle_s=.3)['screen'])
         ''')
         done = subprocess.run([sys.executable, '-c', script], capture_output=True, text=True, timeout=120,

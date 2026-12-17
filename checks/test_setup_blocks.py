@@ -6,7 +6,7 @@ flow but nothing here was observed on a device.
 import copy
 import os
 import json
-from scout_mobile import scope
+from scout_mobile.core import scope
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -15,11 +15,11 @@ from unittest import mock
 
 from pydantic import ValidationError
 
-from scout_mobile import setup_blocks
-from scout_mobile.agent import Agent, RunConfig
-from scout_mobile.device import AndroidDevice
-from scout_mobile.execution_runtime import Boundary, Protocol
-from scout_mobile.execution_contract import check_support, validate_execution
+from scout_mobile.contracts import setup_blocks
+from scout_mobile.runner.agent import Agent, RunConfig
+from scout_mobile.devices.device import AndroidDevice
+from scout_mobile.runner.execution_runtime import Boundary, Protocol
+from scout_mobile.contracts.execution_contract import check_support, validate_execution
 from scout_mobile.mcp_server import _normalize_case_item, get_setup_block, list_setup_blocks, run_setup_block, save_setup_block
 from checks.tool_patch import patch_tools
 
@@ -172,7 +172,7 @@ class StoreTest(BlockStoreCase):
         self.assertEqual(list_setup_blocks(query='Customize')['blocks'], [])
 
     def test_a_block_may_name_the_runs_account_in_a_selector_only(self):
-        from scout_mobile import setup_blocks
+        from scout_mobile.contracts import setup_blocks
         tap = {'id': 'switch', 'operation': 'TAP', 'package': PKG, 'selector': {'text': '{{account_username}}'}, 'wait_text': 'Followers'}
         block = {'name': 'open_list', 'platform': 'Android', 'package': PKG, 'starts_from': 'Account', 'ends_on': 'list',
                  'ends_on_text': 'Followers', 'after': '', 'params': [], 'actions': [tap]}
@@ -446,7 +446,7 @@ class ImportSetupColumnTest(BlockStoreCase):
 
     def setUp(self):
         super().setUp()
-        from scout_mobile import skill_import
+        from scout_mobile.contracts import skill_import
         self.si = skill_import
         first = {'name': 'create_step1', 'platform': 'Android', 'package': PKG, 'description': 'Open Step 1.', 'starts_from': 'Home',
                  'ends_on': 'Step 1 of 3', 'ends_on_text': 'Step 1 of 3', 'actions': [tap('open_create', 'Create avatar', wait_text='Step 1 of 3', timeout_ms=15000)]}

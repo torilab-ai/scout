@@ -1,7 +1,8 @@
 import unittest
 from unittest.mock import patch
 
-from scout_mobile import code_version, driver, mcp_server
+from scout_mobile.core import code_version
+from scout_mobile import driver, mcp_server
 from checks.tool_patch import patch_tools
 
 START = getattr(mcp_server.mobile_session_start, 'fn', mcp_server.mobile_session_start)

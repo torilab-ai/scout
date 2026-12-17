@@ -1,6 +1,6 @@
 """Benchmark Scout's Appium/UiAutomator2 driver on the same loop bench_agent_device.mjs runs.
 
-Uses scout_mobile.appium_device.AppiumAndroidDevice as Scout's runner does, so observe() includes Scout's own
+Uses scout_mobile.devices.appium_device.AppiumAndroidDevice as Scout's runner does, so observe() includes Scout's own
 hierarchy parse. Run from the repository root:
 
     uv run python tooling/bench/drivers/bench_appium.py --serial SERIAL --package PKG --out results/appium.json
@@ -15,7 +15,7 @@ import sys
 import time
 from pathlib import Path
 
-from scout_mobile.appium_device import AppiumAndroidDevice
+from scout_mobile.devices.appium_device import AppiumAndroidDevice
 
 
 def ms(start: float) -> float:

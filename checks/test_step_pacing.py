@@ -11,12 +11,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from scout_mobile import appium_device
-from scout_mobile.agent import Agent, RunConfig
-from scout_mobile.appium_device import AppiumAndroidDevice
-from scout_mobile.device import AndroidDevice, DeviceError, Screen
-from scout_mobile.execution_contract import validate_execution
-from scout_mobile.execution_runtime import SelectorMissing
+from scout_mobile.devices import appium_device
+from scout_mobile.runner.agent import Agent, RunConfig
+from scout_mobile.devices.appium_device import AppiumAndroidDevice
+from scout_mobile.devices.device import AndroidDevice, DeviceError, Screen
+from scout_mobile.contracts.execution_contract import validate_execution
+from scout_mobile.runner.execution_runtime import SelectorMissing
 
 from test_execution_capabilities import PKG, screen
 
@@ -57,7 +57,7 @@ class UntilTextWaitTests(unittest.TestCase):
         ready = Screen('', [], 'Step 2 of 3', 'ready', 1080, 2340)
         start = Screen('', [], 'Start', 'start', 1080, 2340)
         device.observe = Mock(side_effect=[loading, ready, ready]);device.last_observation_timings = {'total_ms': 5}
-        with patch('scout_mobile.device.time.sleep'):
+        with patch('scout_mobile.devices.device.time.sleep'):
             self.assertIs(device.wait_for_change(start, 4, until_text='step 2'), ready)
         self.assertEqual(device.observe.call_count, 3)
         self.assertTrue(device.last_wait_timings['text_found'])
@@ -70,7 +70,7 @@ class UntilTextWaitTests(unittest.TestCase):
         clock = [0.0]
         def tick():
             clock[0] += .5;return clock[0]
-        with patch('scout_mobile.device.time.monotonic', side_effect=tick), patch('scout_mobile.device.time.sleep'):
+        with patch('scout_mobile.devices.device.time.monotonic', side_effect=tick), patch('scout_mobile.devices.device.time.sleep'):
             device.wait_for_change(start, 2, until_text='Done')
         self.assertFalse(device.last_wait_timings['text_found'])
 
@@ -111,7 +111,7 @@ class ProtocolPacingTests(unittest.TestCase):
     def test_the_next_action_grounds_on_the_settled_read(self):
         first, second, third = screen(button='Subscribe'), screen('Plans', 'Next'), screen('Done', 'Close')
         device = PacedDevice(first, second, second, third, third)
-        with tempfile.TemporaryDirectory() as folder, patch('scout_mobile.execution_runtime.time.sleep'):
+        with tempfile.TemporaryDirectory() as folder, patch('scout_mobile.runner.execution_runtime.time.sleep'):
             agent = self.agent(folder, device, taps('Subscribe', 'Next'))
             agent.protocol.run()
             steps = agent.history
@@ -135,7 +135,7 @@ class ProtocolPacingTests(unittest.TestCase):
     def test_a_target_missing_from_a_reused_read_gets_the_old_slack(self):
         first, loading, ready = screen(button='Subscribe'), screen('Loading', 'Wait'), screen('Plans', 'Next')
         device = PacedDevice(first, loading, loading, ready)
-        with tempfile.TemporaryDirectory() as folder, patch('scout_mobile.execution_runtime.time.sleep'):
+        with tempfile.TemporaryDirectory() as folder, patch('scout_mobile.runner.execution_runtime.time.sleep'):
             agent = self.agent(folder, device, taps('Subscribe', 'Next'))
             agent.protocol.run()
         self.assertEqual(agent.history[1]['timings_ms']['grounding_grace_reads'], 1)
@@ -144,7 +144,7 @@ class ProtocolPacingTests(unittest.TestCase):
     def test_a_target_that_never_appears_still_fails_closed(self):
         first, loading = screen(button='Subscribe'), screen('Loading', 'Wait')
         device = PacedDevice(first, loading)
-        with tempfile.TemporaryDirectory() as folder, patch('scout_mobile.execution_runtime.SELECTOR_GRACE_SECONDS', .2):
+        with tempfile.TemporaryDirectory() as folder, patch('scout_mobile.runner.execution_runtime.SELECTOR_GRACE_SECONDS', .2):
             agent = self.agent(folder, device, taps('Subscribe', 'Next'))
             with self.assertRaises(SelectorMissing):agent.protocol.run()
         self.assertNotIn(('tap', 'Next'), device.calls)
@@ -166,7 +166,7 @@ class ProtocolPacingTests(unittest.TestCase):
         first, second, third = screen(button='Subscribe'), screen('Plans', 'Next'), screen('Done', 'Close')
         device = PacedDevice(first, second, second, third, third)
         checkpoints = [{'id': 'done', 'expected': 'Done', 'scope': 'during_run', 'required': True, 'method': 'text_present'}]
-        with tempfile.TemporaryDirectory() as folder, patch('scout_mobile.execution_runtime.time.sleep'):
+        with tempfile.TemporaryDirectory() as folder, patch('scout_mobile.runner.execution_runtime.time.sleep'):
             agent = self.agent(folder, device, taps('Subscribe', 'Next'), evidence_level='minimal', case={'checkpoints': checkpoints})
             agent.protocol.run()
             captured = sorted(p.name for p in Path(folder).glob('*.png'))
@@ -217,7 +217,7 @@ class ParkedSessionTests(unittest.TestCase):
         driver.quit.assert_called_once()
         stale = self.device();old = Mock();stale._driver = old;stale.park_on_close = True
         stale.close()
-        with patch('scout_mobile.appium_device.time.monotonic', return_value=time.monotonic() + appium_device.PARK_SECONDS + 1):
+        with patch('scout_mobile.devices.appium_device.time.monotonic', return_value=time.monotonic() + appium_device.PARK_SECONDS + 1):
             self.assertIsNone(self.device()._claim_parked())
         old.quit.assert_called_once()
 

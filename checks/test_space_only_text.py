@@ -2,8 +2,8 @@ import json
 import unittest
 from unittest.mock import patch
 
-from scout_mobile import model
-from scout_mobile.device import Element
+from scout_mobile.judge import model
+from scout_mobile.devices.device import Element
 
 
 def answer(text):

@@ -7,7 +7,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from scout_mobile import actors, mcp_server, uat_accounts
+from scout_mobile.contracts import actors
+from scout_mobile import mcp_server
+from scout_mobile.services import uat_accounts
 from checks.tool_patch import patch_tools
 
 STYLES = mcp_server.AVATAR_STYLES

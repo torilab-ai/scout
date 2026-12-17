@@ -6,11 +6,13 @@ from pathlib import Path
 import re
 import uuid
 from typing import Any, Literal
-from ..checkpoints import validate_checkpoints
-from ..starting_conditions import validate_starting_conditions
-from ..execution_contract import validate_execution
-from ..capabilities import capabilities
-from .. import batch, setup_blocks, skill_import, ticket_contracts
+from ..judge.checkpoints import validate_checkpoints
+from ..judge.starting_conditions import validate_starting_conditions
+from ..contracts.execution_contract import validate_execution
+from ..runner.capabilities import capabilities
+from ..jobs import batch
+from ..contracts import setup_blocks, skill_import
+from ..services import ticket_contracts
 from .app import CheckpointInput, StartingConditionsInput, _covered_cases, _library_dashboard, _read_run_json, _run_directory, mcp
 
 
@@ -20,7 +22,7 @@ def get_test_case_template() -> dict[str, Any]:
     return {
         "version": 1,
         "generated_cases": skill_import.STANDARD,
-        "execution_contract": {"version": 2, "optional_field": "execution", "schema": __import__('scout_mobile.execution_contract',fromlist=['Execution']).Execution.model_json_schema(), "authorization": "Run-level authorizations are separate from saved definitions. Purchase entry only; never confirm checkout."},
+        "execution_contract": {"version": 2, "optional_field": "execution", "schema": __import__('scout_mobile.contracts.execution_contract',fromlist=['Execution']).Execution.model_json_schema(), "authorization": "Run-level authorizations are separate from saved definitions. Purchase entry only; never confirm checkout."},
         "rules": [
             "Explore the application before writing navigation steps; do not invent screens or selectors.",
             "Map each acceptance criterion to an observable checkpoint; max 12 unique IDs, at least one required.",
@@ -81,7 +83,7 @@ def get_ticket_contract(ticket: str, include_text: bool = False) -> dict[str, An
 
 def _contract_report(tickets: list[str], rows: list[dict[str, Any]], project: str) -> dict[str, Any]:
     """Dry-run section: whether each ticket has a contract, and unsaved scenario drafts for rows needing server behaviour."""
-    from ..sandbox_variants import validation_report
+    from ..sandbox.variants import validation_report
     report: dict[str, Any] = {'notice': ticket_contracts.DATA_NOTICE, 'tickets': [], 'server_dependent': []}
     for ticket in tickets:
         own = [row for row in rows if str(row.get('Story') or '').strip().upper() == ticket]
@@ -369,7 +371,7 @@ def record_session_on_case(workspace_id: str, case_id: str, run_id: str, checks:
     edited after the session cannot pass from old evidence. text_absent cannot be confirmed afterwards. Never map a check that
     was made on another case's screen. For new work, pass case_ids to mobile_session_start instead.
     """
-    from ..dashboard_client import record_session_on_case as record
+    from ..jobs.dashboard_client import record_session_on_case as record
     client = _library_dashboard()
     result = _read_run_json(_run_directory(run_id), 'result.json', {})
     case = _covered_cases([case_id], str(result.get('platform') or ''), str(result.get('package') or ''))[0]

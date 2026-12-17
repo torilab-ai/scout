@@ -5,13 +5,13 @@ from pathlib import Path
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-from scout_mobile.agent import Agent, RunConfig
-from scout_mobile.checkpoints import control_state, evaluate, validate_checkpoints
-from scout_mobile.device import AndroidDevice, DeviceError
-from scout_mobile.execution_contract import validate_execution
-from scout_mobile.execution_runtime import AccountMismatch, ExecutionBlocked, ObservationIncomplete, PathNotReached, PrerequisiteMissing, Protocol, SelectorMissing, locate
-from scout_mobile.skill_import import check_against_run, draft_path, mark_explored, setup_needed
-from scout_mobile.starting_conditions import validate_account_username, validate_starting_conditions
+from scout_mobile.runner.agent import Agent, RunConfig
+from scout_mobile.judge.checkpoints import control_state, evaluate, validate_checkpoints
+from scout_mobile.devices.device import AndroidDevice, DeviceError
+from scout_mobile.contracts.execution_contract import validate_execution
+from scout_mobile.runner.execution_runtime import AccountMismatch, ExecutionBlocked, ObservationIncomplete, PathNotReached, PrerequisiteMissing, Protocol, SelectorMissing, locate
+from scout_mobile.contracts.skill_import import check_against_run, draft_path, mark_explored, setup_needed
+from scout_mobile.judge.starting_conditions import validate_account_username, validate_starting_conditions
 
 
 # These tests check what the guards refuse; guards are off by default, so turn them on here.
@@ -367,7 +367,7 @@ class AccountGuardTests(unittest.TestCase):
         self.assertEqual(self.run_guard(case, 'dog', secrets=['dog'], check='run-1')['reason_code'], 'account_not_configured')
 
     def test_a_request_cannot_claim_an_account_was_checked(self):
-        from scout_mobile import dashboard_jobs
+        from scout_mobile.jobs import dashboard_jobs
         with patch.object(dashboard_jobs, 'check_support', return_value=None), patch.object(dashboard_jobs, 'negotiate_case'):
             with self.assertRaisesRegex(ValueError, 'Invalid account check'):
                 dashboard_jobs.start({'case': {'id': 'c', 'platform': 'Android', 'app_id': PKG, 'goal': 'G', 'steps': 'S', 'expected': 'E', 'title': 'T', 'revision': 1}, '_account_check': ['run-1']}, None)
@@ -429,7 +429,7 @@ class RestartAppTests(unittest.TestCase):
 class AppiumTextEntryTests(unittest.TestCase):
     """The driver's clear can silently do nothing, which used to append new text to the old."""
     def device(self, clear_works=True):
-        from scout_mobile.appium_device import AppiumAndroidDevice
+        from scout_mobile.devices.appium_device import AppiumAndroidDevice
         device = AppiumAndroidDevice('synthetic')
         state = {'value': 'Old caption', 'clears': 0}
         def clear(_):

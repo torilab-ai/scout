@@ -2,7 +2,7 @@
 import unittest
 from types import SimpleNamespace
 
-from scout_mobile.device import Element, Screen
+from scout_mobile.devices.device import Element, Screen
 from scout_mobile.engine import look_around as la
 from scout_mobile.engine.nodes.guards import RevealNamedControl
 

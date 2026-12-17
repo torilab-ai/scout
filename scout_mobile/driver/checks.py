@@ -5,10 +5,10 @@ import json
 import time
 from datetime import datetime, timedelta
 from typing import Any
-from ..checkpoints import CONTROL_STATES, STATES_TEXT, control_state
-from ..device import Screen
-from .. import image_judge
-from ..validation import compile_pattern, text_matches
+from ..judge.checkpoints import CONTROL_STATES, STATES_TEXT, control_state
+from ..devices.device import Screen
+from ..judge import image_judge
+from ..contracts.validation import compile_pattern, text_matches
 from .common import CHECK_ID, CHECK_METHODS, DriverError, KEYBOARD_SETTLE_SECONDS, MAX_CHECKS, NEAR_WINDOW, parse_time_rules, time_label
 
 

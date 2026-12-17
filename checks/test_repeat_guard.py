@@ -5,7 +5,7 @@ Seen in CA-5567 TC-5567-FLW-03: after the saved path broke, the decision model p
 import unittest
 from types import SimpleNamespace
 
-from scout_mobile.agent import Agent
+from scout_mobile.runner.agent import Agent
 from scout_mobile.engine.nodes.guards import RepeatGuard
 
 READY = SimpleNamespace(fingerprint='ready')

@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scout_mobile import ticket_contracts as tc
-from scout_mobile.sandbox_variants import validation_report
+from scout_mobile.services import ticket_contracts as tc
+from scout_mobile.sandbox.variants import validation_report
 
 CONTRACT = '''# AB-12 — Synthetic shop list
 

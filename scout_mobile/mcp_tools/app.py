@@ -15,13 +15,14 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 from mcp.server.fastmcp import FastMCP
-from ..agent import Agent, RunConfig
-from ..config import ROOT, load_local_env, getenv
-from ..dashboard_runtime import ensure_dashboard
-from ..devices import connected
-from ..branding import PRODUCT_NAME
-from ..capabilities import capabilities
-from .. import library_sessions, skill_import
+from ..runner.agent import Agent, RunConfig
+from ..core.config import ROOT, load_local_env, getenv
+from ..jobs.dashboard_runtime import ensure_dashboard
+from ..devices.inventory import connected
+from ..core.branding import PRODUCT_NAME
+from ..runner.capabilities import capabilities
+from ..jobs import library_sessions
+from ..contracts import skill_import
 
 
 mcp = FastMCP(PRODUCT_NAME, instructions=skill_import.INSTRUCTIONS)
@@ -35,7 +36,7 @@ def _workspace_scoped_tool(*args: Any, **kwargs: Any):
     accounts are that workspace's own, never another project's."""
     import functools
     import inspect
-    from .. import scope
+    from ..core import scope
     register = _register_tool(*args, **kwargs)
     def decorate(fn):
         signature = inspect.signature(fn)
@@ -100,7 +101,7 @@ AUTO_SYNC = False  # main() turns it on; imports and checks never write to the d
 
 def _sync_finished(run_id: str) -> dict[str, Any]:
     """Save an ended run to the dashboard. A failure never changes the run's own result."""
-    from ..dashboard_client import sync_local_run
+    from ..jobs.dashboard_client import sync_local_run
     try:
         return sync_local_run(_library_dashboard(), run_id)
     except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -260,7 +261,7 @@ class StartingConditionsInput(BaseModel):
 
 def _bridge_request(path: str, packet: dict | None = None) -> dict[str, Any]:
     load_local_env()
-    from ..dashboard_runtime import _ensure_bridge
+    from ..jobs.dashboard_runtime import _ensure_bridge
     error = _ensure_bridge()
     if error:
         raise ValueError(error)
@@ -288,7 +289,7 @@ _LIBRARY_CLIENT_LOCK = RLock()
 
 
 def _library_dashboard():
-    from ..dashboard_client import DashboardClient
+    from ..jobs.dashboard_client import DashboardClient
     load_local_env()
     url, _error = ensure_dashboard()
     with _LIBRARY_CLIENT_LOCK:
@@ -375,7 +376,7 @@ def _run_tools_in_threads() -> None:
     import anyio.to_thread
     from functools import wraps
 
-    from ..reply_size import compact_reply
+    from ..contracts.reply_size import compact_reply
 
     def threaded(fn):
         @wraps(fn)

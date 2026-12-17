@@ -6,8 +6,8 @@ import threading
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
-from scout_mobile.agent import Agent, RunConfig
-from scout_mobile.device import AndroidDevice, DeviceError, Element, Screen
+from scout_mobile.runner.agent import Agent, RunConfig
+from scout_mobile.devices.device import AndroidDevice, DeviceError, Element, Screen
 
 BUTTON=Element('1','button','Next','','Button','',(10,10,200,60),('TAP',),False)
 FIRST=Screen('',[BUTTON],'Welcome · Next','first',1080,2340)
@@ -25,7 +25,7 @@ class SettleWaitTests(unittest.TestCase):
             device.last_observation_timings={'total_ms':2400}
             return FIRST
         device.observe=observe
-        with patch('scout_mobile.device.time.monotonic',side_effect=lambda:clock[0]),patch('scout_mobile.device.time.sleep'):
+        with patch('scout_mobile.devices.device.time.monotonic',side_effect=lambda:clock[0]),patch('scout_mobile.devices.device.time.sleep'):
             screen=device.wait_for_change(FIRST,4)
         self.assertIs(screen,FIRST)
         # Polls at 0 and 2.4 s; the poll ending at 4.8 s is the answer, with no read after it.
@@ -34,7 +34,7 @@ class SettleWaitTests(unittest.TestCase):
     def test_returns_as_soon_as_the_screen_changes(self):
         device=AndroidDevice('fake')
         device.observe=Mock(side_effect=[FIRST,SECOND]);device.last_observation_timings={'total_ms':5}
-        with patch('scout_mobile.device.time.sleep'):
+        with patch('scout_mobile.devices.device.time.sleep'):
             self.assertIs(device.wait_for_change(FIRST,4),SECOND)
         self.assertEqual(device.observe.call_count,2)
 
@@ -47,7 +47,7 @@ class SettleWaitTests(unittest.TestCase):
 class SettleCheckTests(unittest.TestCase):
     """Appium reads no longer wait for idle, so a changed screen is confirmed before it is returned."""
     def appium(self,idle=None):
-        from scout_mobile.appium_device import AppiumAndroidDevice
+        from scout_mobile.devices.appium_device import AppiumAndroidDevice
         with patch.dict(os.environ,{'SCOUT_APPIUM_IDLE_TIMEOUT_MS':''}):
             return AppiumAndroidDevice('fake',idle_timeout_ms=idle)
 
@@ -59,7 +59,7 @@ class SettleCheckTests(unittest.TestCase):
         device=self.appium()
         mid,final=self.screen('sheet-moving'),self.screen('sheet-open')
         device.observe=Mock(side_effect=[mid,final,final]);device.last_observation_timings={'total_ms':5}
-        with patch('scout_mobile.device.time.sleep'):
+        with patch('scout_mobile.devices.device.time.sleep'):
             self.assertIs(device.wait_for_change(FIRST,4),final)
         self.assertEqual(device.last_wait_timings['settle_reads'],2)
         self.assertTrue(device.last_wait_timings['settled'])
@@ -71,7 +71,7 @@ class SettleCheckTests(unittest.TestCase):
             clock[0]+=.2
             return self.screen(f'timer-{clock[0]:.1f}')
         device.observe=observe;device.last_observation_timings={'total_ms':200}
-        with patch('scout_mobile.device.time.monotonic',side_effect=lambda:clock[0]),patch('scout_mobile.device.time.sleep'):
+        with patch('scout_mobile.devices.device.time.monotonic',side_effect=lambda:clock[0]),patch('scout_mobile.devices.device.time.sleep'):
             device.wait_for_change(FIRST,4)
         self.assertFalse(device.last_wait_timings['settled'])
         self.assertLessEqual(clock[0],.2+device.settle_budget_seconds+.2)
@@ -82,7 +82,7 @@ class SettleCheckTests(unittest.TestCase):
         clock=[0.0]
         def tick():
             clock[0]+=.5;return clock[0]
-        with patch('scout_mobile.device.time.monotonic',side_effect=tick),patch('scout_mobile.device.time.sleep'):
+        with patch('scout_mobile.devices.device.time.monotonic',side_effect=tick),patch('scout_mobile.devices.device.time.sleep'):
             device.wait_for_change(FIRST,4)
         self.assertNotIn('settle_reads',device.last_wait_timings)
 
@@ -142,7 +142,7 @@ class DeferredScreenshotTests(unittest.TestCase):
         return fake
 
     def run_agent(self,fake,directory,decisions):
-        with patch('scout_mobile.agent.AndroidDevice',return_value=fake),patch('scout_mobile.agent.choose',side_effect=decisions):
+        with patch('scout_mobile.runner.agent.AndroidDevice',return_value=fake),patch('scout_mobile.runner.agent.choose',side_effect=decisions):
             return Agent(RunConfig('example.app','fake',{'goal':'Reach the end'},Path(directory),expected_text='All set')).run()
 
     def test_step_screenshot_overlaps_the_next_decision_and_finishes_before_the_next_action(self):
@@ -162,7 +162,7 @@ class DeferredScreenshotTests(unittest.TestCase):
             if events.count('decide')==2:second_decision.set()
             return plan[events.count('decide')-1]
         with tempfile.TemporaryDirectory() as directory:
-            with patch('scout_mobile.agent.AndroidDevice',return_value=fake),patch('scout_mobile.agent.choose',side_effect=decide):
+            with patch('scout_mobile.runner.agent.AndroidDevice',return_value=fake),patch('scout_mobile.runner.agent.choose',side_effect=decide):
                 result=Agent(RunConfig('example.app','fake',{'goal':'Reach the end'},Path(directory),expected_text='All set')).run()
             names=sorted(path.name for path in Path(directory).iterdir())
         self.assertEqual(result['status'],'Passed')
@@ -201,7 +201,7 @@ class DeferredScreenshotTests(unittest.TestCase):
     def test_capture_stays_synchronous_after_credentials_are_used(self):
         with tempfile.TemporaryDirectory() as directory:
             fake=self.fake();fake.screenshot.side_effect=lambda path:Path(path).write_bytes(b'png')
-            with patch('scout_mobile.agent.AndroidDevice',return_value=fake):
+            with patch('scout_mobile.runner.agent.AndroidDevice',return_value=fake):
                 agent=Agent(RunConfig('example.app','fake',{'goal':'x'},Path(directory)))
             agent.credential_used=True
             self.assertEqual(agent.screenshot_deferred(SECOND,4),'004.png')

@@ -4,8 +4,8 @@ import unittest
 import zlib
 
 from scout_mobile.driver import _brief_check, _brief_dashboard
-from scout_mobile.execution_contract import validate_execution
-from scout_mobile.reply_size import REVIEW_LONG_EDGE, compact_reply, review_image
+from scout_mobile.contracts.execution_contract import validate_execution
+from scout_mobile.contracts.reply_size import REVIEW_LONG_EDGE, compact_reply, review_image
 
 PACKAGE = 'com.example.app'
 

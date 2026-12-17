@@ -6,9 +6,9 @@ import json
 import re
 import time
 from typing import Any
-from ..config import ROOT
-from ..execution_runtime import Boundary
-from ..skill_import import draft_path
+from ..core.config import ROOT
+from ..runner.execution_runtime import Boundary
+from ..contracts.skill_import import draft_path
 from .common import BATCH_OPS, BLOCK_TIMEOUT_SECONDS, BlockReplay, DriverError, LONG_PRESS_MS, MAX_BATCH, MAX_BLOCKS, READ_LIMIT, WAITING_OPS, _read_block_state, _write_block_state
 
 
@@ -40,9 +40,9 @@ class BatchMixin:
         if self.ended is not None:raise DriverError('SESSION_ENDED', 'This session has ended.', 'Start a new session.', retry='never')
         if self.platform == 'Web':raise DriverError('UNSUPPORTED_ACTION', 'Setup blocks run on Android and iOS sessions.', retry='never')
         if self.blocks_run >= MAX_BLOCKS:raise DriverError('ACTION_LIMIT', f'A session replays at most {MAX_BLOCKS} setup blocks.', 'End this session and start a new one.', retry='never')
-        from .. import setup_blocks
-        from ..agent import with_unique
-        from ..starting_conditions import validate_account_username
+        from ..contracts import setup_blocks
+        from ..runner.agent import with_unique
+        from ..judge.starting_conditions import validate_account_username
         bad = lambda message: DriverError('INVALID_ARGS', message, retry='never')
         try:
             names = setup_blocks.chain(self.platform, self.package, name)
@@ -256,7 +256,7 @@ class BatchMixin:
 
     def _save_batch_block(self, save_as: dict[str, Any], steps: list[dict[str, Any]], first: int, start: Any, until_text: str | None) -> dict[str, Any]:
         """Turn the steps this batch just ran into a setup block and save it in the session's workspace."""
-        from .. import setup_blocks
+        from ..contracts import setup_blocks
         name = save_as['name']
         try:
             existing = setup_blocks.load(self.platform, self.package, name)['revision']
@@ -293,7 +293,7 @@ class BatchMixin:
 
     def _note_repeated_batch(self, steps: list[dict[str, Any]]) -> int:
         """How many sessions on this app have run the same route steps; counted per workspace."""
-        from ..scope import current
+        from ..core.scope import current
         route = [{k: step.get(k) for k in ('op', 'label', 'id', 'text', 'direction', 'name', 'wait_text') if step.get(k) is not None}
                  for step in steps if step.get('op') not in {'check', 'read', 'snapshot', 'find', 'wait'}]
         if len(route) < 3 or any(step.get('credential') for step in steps):return 0

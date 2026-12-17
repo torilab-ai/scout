@@ -9,11 +9,11 @@ from pathlib import Path
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
-from ..agent import Agent
-from ..config import ROOT
-from ..device import Element, Screen
-from ..execution_runtime import Protocol, stop_reason
-from ..safety import CREDENTIAL_MANAGER
+from ..runner.agent import Agent
+from ..core.config import ROOT
+from ..devices.device import Element, Screen
+from ..runner.execution_runtime import Protocol, stop_reason
+from ..contracts.safety import CREDENTIAL_MANAGER
 
 
 SCHEMA_VERSION = 1
@@ -144,7 +144,7 @@ BLOCK_TIMEOUT_SECONDS = 900
 def _block_state_path(serial: str, package: str) -> Path:
     # What the last setup-block replay on this device left: the chain's blocks with their revisions and params,
     # per workspace (another project's blocks never resume this one's).
-    from ..scope import current
+    from ..core.scope import current
     return ROOT / 'runner-output' / '.block-state' / (re.sub(r'[^A-Za-z0-9_.-]', '_', f'{current() or "default"}-{serial}-{package}') + '.json')
 
 
@@ -219,7 +219,7 @@ class BlockReplay(Protocol):
 
     def check_budget(self):
         if time.monotonic() - self.began > self.spec['timeout_seconds']:
-            from ..execution_runtime import ObservationIncomplete
+            from ..runner.execution_runtime import ObservationIncomplete
             raise ObservationIncomplete('Setup block time budget reached.')
 
     def stopped(self, exc, position, action):

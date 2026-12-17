@@ -8,8 +8,10 @@ import uuid
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from scout_mobile import account_switch, batch, library_sessions, mcp_server
-from scout_mobile.account_switch import SwitchFailed, Switcher
+from scout_mobile.runner import account_switch
+from scout_mobile.jobs import batch, library_sessions
+from scout_mobile import mcp_server
+from scout_mobile.runner.account_switch import SwitchFailed, Switcher
 from checks.tool_patch import patch_tools
 
 PACKAGE = 'com.torilab.twomi.uat'
@@ -431,7 +433,7 @@ if __name__ == '__main__':
 class SharedPasswordListTest(unittest.TestCase):
     """Any account may use any of QA's shared passwords; Scout reads them all and keeps their order."""
     def test_any_number_of_numbered_passwords(self):
-        from scout_mobile import config
+        from scout_mobile.core import config
         env = {'SCOUT_UAT_TEST_PASSWORD': 'Alpha-1', 'SCOUT_UAT_TEST_PASSWORD_3': 'Gamma-3', 'SCOUT_UAT_TEST_PASSWORD_2': 'Beta-2',
                'SCOUT_UAT_TEST_PASSWORD_10': 'Kappa-10', 'SCOUT_UAT_TEST_PASSWORD_4': 'Alpha-1'}
         with patch.dict(os.environ, env, clear=False):

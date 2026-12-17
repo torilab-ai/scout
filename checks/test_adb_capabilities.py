@@ -1,6 +1,6 @@
 import unittest
 
-from scout_mobile.execution_contract import check_support, supported
+from scout_mobile.contracts.execution_contract import check_support, supported
 
 PKG = 'com.example.app'
 

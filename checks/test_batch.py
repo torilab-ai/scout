@@ -5,8 +5,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from scout_mobile import actors, batch, skill_import
-from scout_mobile.safety import spend_refusal, ticket_price
+from scout_mobile.contracts import actors, skill_import
+from scout_mobile.jobs import batch
+from scout_mobile.contracts.safety import spend_refusal, ticket_price
 
 PACKAGE = 'com.torilab.twomi.uat'
 LABELS = tuple(actors.spend_labels(PACKAGE))
@@ -82,7 +83,7 @@ class LargeBatchFreezeTest(unittest.TestCase):
     """A batch larger than the dashboard's 100-case freeze limit is frozen in parts, in order (synthetic client)."""
 
     def test_freeze_in_parts(self):
-        from scout_mobile import library_sessions
+        from scout_mobile.jobs import library_sessions
         calls = []
 
         class Client:

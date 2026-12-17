@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scout_mobile.project_report import design_outcome, evidence, reason_of, render, summary
+from scout_mobile.jobs.project_report import design_outcome, evidence, reason_of, render, summary
 
 
 def entry(status='Passed', title='TC-1 Case', **run):

@@ -8,15 +8,15 @@ import time
 from datetime import datetime
 from threading import RLock
 from typing import Any
-from ..agent import Agent, RunConfig
-from ..config import ROOT, getenv, named_account
-from ..device import DeviceError, Element, Screen, TargetCovered
-from ..execution_runtime import ExecutionBlocked
-from ..safety import CONSENT_GATE, CONSENT_WORD, CREDENTIAL_MANAGER, GUARD_TEXT, SWIPE_INSTRUCTION, known_credential_prompt, STORE_PACKAGE, money_refusal, store_payment_sheet, store_refusal, test_payment
-from ..skill_import import draft_path
-from ..validation import validate_prompt_account
+from ..runner.agent import Agent, RunConfig
+from ..core.config import ROOT, getenv, named_account
+from ..devices.device import DeviceError, Element, Screen, TargetCovered
+from ..runner.execution_runtime import ExecutionBlocked
+from ..contracts.safety import CONSENT_GATE, CONSENT_WORD, CREDENTIAL_MANAGER, GUARD_TEXT, SWIPE_INSTRUCTION, known_credential_prompt, STORE_PACKAGE, money_refusal, store_payment_sheet, store_refusal, test_payment
+from ..contracts.skill_import import draft_path
+from ..contracts.validation import validate_prompt_account
 from .common import ACCOUNT_NAME, ALLOW_PERMISSION, CLOCK_REUSE_SECONDS, DENY_LABEL, DISMISS_LABEL, DriverError, MAX_ACTIONS, MAX_COVERED, MAX_SNAPSHOTS, NEVER_ALLOWED, PACKAGE, PAYWALL_ACTION, PAYWALL_CONTEXT, PAYWALL_CTA, PERMISSION_CONTROLLERS, REF, REPLY_DETAILS, SETTLE_SECONDS, SYSTEM_UI, Snapshot, TEXT_LIMIT, _brief_check, identity
-from ..web_actions import WebSessionMixin
+from .web_actions import WebSessionMixin
 from .actions import ActionsMixin
 from .checks import ChecksMixin
 from .batch import BatchMixin
@@ -35,7 +35,7 @@ class DriverSession(ActionsMixin, ChecksMixin, BatchMixin, WebSessionMixin):
         if platform == 'Web':
             # A Web session's package is the site's host; the start URL is the page it opens. Each session gets its own
             # agent-browser session (its own browser), named by the serial, unless the host names one to reuse.
-            from ..web_device import host_of, start_url
+            from ..devices.web_device import host_of, start_url
             try:self.start_url = start_url(package)
             except ValueError as exc:raise DriverError('INVALID_ARGS', str(exc), retry='never') from None
             package = host_of(self.start_url)
@@ -321,7 +321,7 @@ class DriverSession(ActionsMixin, ChecksMixin, BatchMixin, WebSessionMixin):
 
     def _same_app(self, foreground: str) -> bool:
         if self.platform == 'Web':
-            from ..web_device import same_site
+            from ..devices.web_device import same_site
             return same_site(foreground, self.package)
         return foreground == self.package
 
@@ -330,7 +330,7 @@ class DriverSession(ActionsMixin, ChecksMixin, BatchMixin, WebSessionMixin):
         # carry System UI resource IDs. Never treat that as the app: its PIN field would accept a credential.
         if self.platform == 'Android' and any(e.resource_id.startswith(SYSTEM_UI) for e in screen.elements):return False
         if self.platform == 'Web':
-            from ..web_device import same_site
+            from ..devices.web_device import same_site
             return any(same_site(foreground, site) for site in (self.package, *self.allowed_packages))
         if foreground and foreground in self.allowed_packages:return True
         # A store payment sheet that pays with a test instrument is part of the purchase under test (allow_store_checkout).

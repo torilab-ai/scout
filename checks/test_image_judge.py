@@ -5,8 +5,8 @@ import unittest
 import zlib
 from unittest import mock
 
-from scout_mobile import image_judge
-from scout_mobile.model import ModelError
+from scout_mobile.judge import image_judge
+from scout_mobile.judge.model import ModelError
 
 
 def png(width=400, height=800):

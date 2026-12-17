@@ -5,8 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scout_mobile.log_bounds import (INVESTIGATION_APP_LOGS_LIMIT, RUN_APP_LOGS_LIMIT, bound_investigation_logs,
-                                     bound_log_tail, utf16_length)
+from scout_mobile.contracts.log_bounds import INVESTIGATION_APP_LOGS_LIMIT, RUN_APP_LOGS_LIMIT, bound_investigation_logs, bound_log_tail, utf16_length
 
 
 class LogBoundsTest(unittest.TestCase):
@@ -43,7 +42,7 @@ class LogBoundsTest(unittest.TestCase):
         self.assertEqual(utf16_length(results[0]['investigation']['app_logs']), 12000, 'the input is not mutated')
 
     def test_sync_run_sends_bounded_logs(self):
-        from scout_mobile import dashboard_client
+        from scout_mobile.jobs import dashboard_client
         sent = {}
 
         class Client:
