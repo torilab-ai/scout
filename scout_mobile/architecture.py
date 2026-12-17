@@ -13,7 +13,7 @@ LAYERS:tuple[tuple[str,str,tuple[str,...]],...]=(
     ('contracts','Pure policies and schemas: execution contract, safety patterns, evidence rules.',
      ('execution_contract','setup_blocks','network_contract','temporal','validation','skill_import','evidence','safety','media_verification','log_bounds','actors','a11y','app_failures','reply_size')),
     ('intelligence','Model-backed judgment: operation choice, checkpoint and starting-condition evaluation.',
-     ('model','checkpoints','starting_conditions','platform_comparison','image_judge')),
+     ('model','checkpoints','starting_conditions','platform_comparison','block_picker','image_judge')),
     ('runtime_services','Run-time side services the engine can start: network sandbox and recording.',
      ('sandbox','sandbox_routing','sandbox_recording','sandbox_addon','sandbox_recording_addon','sandbox_worker','sandbox_variants','run_analysis','design_reference','design_checkpoints','uat_accounts','ticket_contracts')),
     ('engine','Run orchestration: the node pipeline, the run session, leases, lifecycle, capabilities.',

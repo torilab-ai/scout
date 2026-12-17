@@ -358,7 +358,7 @@ def get_test_case_template() -> dict[str, Any]:
             "control_state checks one control by exact label (state enabled/disabled/checked/unchecked) without a model; prefer it over classification for on/off controls.",
             "For a control that must not be shown, such as an icon button, use control_state with state absent and scope final, plus a required final check that proves the screen. Copy the label from a run where the control was shown; a wrong label passes. text_absent cannot see control labels.",
             "A REQUIRE execution action ends the run as Blocked, naming what is missing, when test data or the account_role is not established.",
-            "When many cases share a setup path, save it once with save_setup_block and start each case with a USE_BLOCK action (id, package, block, params; add setup_blocks to required_capabilities) instead of copying the actions. Before exploring a path to a screen, look for blocks with list_setup_blocks(query=...) and chain them by starts_from/ends_on.",
+            "When many cases share a setup path, save it once with save_setup_block and start each case with a USE_BLOCK action (id, package, block, params; add setup_blocks to required_capabilities) instead of copying the actions. Before exploring a path to a screen, look for blocks with list_setup_blocks(query=...), or for a saved case list_setup_blocks(case_id=..., workspace_id=...) to get only the blocks it needs, and chain them by starts_from/ends_on.",
             "Missing text on the wrong screen does not establish a bug. Use contextual classification when needed.",
             "Do not claim UI evidence proves backend-only or visual-pixel requirements.",
             "Include user-approved ordinary input in steps. Keep credentials in local configuration.",
@@ -916,14 +916,24 @@ def save_setup_block(block: dict[str, Any], expected_revision: int = 0, workspac
 
 
 @mcp.tool()
-def list_setup_blocks(package: str | None = None, platform: Literal['Android', 'iOS'] | None = None, query: str | None = None, workspace_id: str = '') -> dict[str, Any]:
+def list_setup_blocks(package: str | None = None, platform: Literal['Android', 'iOS'] | None = None, query: str | None = None, workspace_id: str = '',
+                      case_id: str | None = None) -> dict[str, Any]:
     """List the setup blocks in this checkout's setup-blocks folder (shared through git), latest revision of each:
     name, starts_from, ends_on, params, revision, fingerprint and action count. Filter by app package, platform, or
     query (text in the name, description, starts_from or ends_on, e.g. "Step 3"). Check here before exploring a path
     to a screen: chain blocks whose ends_on matches the next block's starts_from. With a package, `app_notes` is that
     app's NOTES.md beside its blocks: what earlier runs learned about its screens, waits and builds (read it before
-    driving the app, and add what your run teaches). Never executes."""
+    driving the app, and add what your run teaches). Never executes.
+    Pass case_id (with workspace_id) to read only what that saved case needs: its app's blocks, with the ones Jev
+    judges its setup passes through (and their `after` chains, and any it already uses) in full, and the rest under
+    other_blocks by name and end screen. If Jev is unavailable every block is listed."""
+    if case_id:
+        case = _library_dashboard().library(action='case', workspace=workspace_id, case_id=case_id)['case']
+        package, platform = package or case.get('app_id'), platform or case.get('platform')
     reply: dict[str, Any] = {'blocks': setup_blocks.list_blocks(platform, package, query)}
+    if case_id:
+        from .block_picker import pick
+        reply.update(pick(case, reply['blocks']))
     if package:
         notes = [setup_blocks.store() / plat / package / 'NOTES.md' for plat in ([platform] if platform else ['Android', 'iOS'])]
         found = [path for path in notes if path.is_file()]
