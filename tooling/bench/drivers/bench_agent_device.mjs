@@ -1,5 +1,5 @@
 // Benchmark agent-device on the same loop bench_appium.py runs, through its Node client (one daemon, no CLI start-up
-// per command). Run from tooling/driver-bench:
+// per command). Run from tooling/bench/drivers:
 //
 //   node bench_agent_device.mjs --serial SERIAL --package PKG --out results/agent-device.json
 import { createAgentDeviceClient } from 'agent-device';

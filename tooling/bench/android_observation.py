@@ -1,6 +1,6 @@
 """Compare read-only observation latency on the same foreground Android screen.
 
-Run as: python -m scripts.benchmark_android_observation --serial SERIAL
+Run as: python -m tooling.bench.android_observation --serial SERIAL
 Does not launch apps, tap controls, type text, save screenshots, or call a model.
 """
 import argparse

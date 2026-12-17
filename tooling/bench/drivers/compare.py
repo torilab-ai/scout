@@ -1,6 +1,6 @@
 """Print a p50/p95 table from bench_appium.py and bench_agent_device.mjs results.
 
-    python3 tooling/driver-bench/compare.py results/appium.json results/agent-device.json
+    python3 tooling/bench/drivers/compare.py results/appium.json results/agent-device.json
 """
 import json
 import math
