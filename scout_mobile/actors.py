@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from .app_alias import canonical
 from .config import ROOT, fixed_uat_passwords, named_account
 from .skill_import import RUN_CASE, SOURCE_LABEL
 
@@ -181,7 +182,7 @@ def spend_labels(package: str, path: Path | None = None) -> list[str]:
     """Patterns for the controls that spend in-app tickets in this app. App data, so no app's wording lives in code."""
     path = path or APPS_FILE
     apps = json.loads(path.read_text(encoding='utf-8')).get('apps', {}) if path.is_file() else {}
-    patterns = (apps.get(package) or {}).get('spends', [])
+    patterns = (apps.get(package) or apps.get(canonical(package, path)) or {}).get('spends', [])
     for pattern in patterns:
         re.compile(pattern)
     return patterns

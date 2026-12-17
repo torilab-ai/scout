@@ -12,6 +12,7 @@ import time
 from typing import Any
 
 from . import uat_accounts
+from .app_alias import canonical
 from .config import fixed_uat_passwords, named_account
 from .device import DeviceError
 from .driver import DENY_LABEL, PERMISSION_CONTROLLERS, DriverError, DriverSession
@@ -31,7 +32,7 @@ class SwitchFailed(ValueError):
 
 
 def supported(platform: str, package: str) -> bool:
-    return platform == 'Android' and package in SUPPORTED
+    return platform == 'Android' and canonical(package) in SUPPORTED  # alias IDs (apps.json) are the same app
 
 
 def may_change_account(steps: list[dict[str, Any]]) -> bool:

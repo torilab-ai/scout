@@ -27,6 +27,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.utilities.types import Image
 
 from .agent import Agent, RunConfig
+from .app_alias import canonical
 from .config import ROOT, load_local_env, getenv, default_package, fixed_uat_passwords, named_account
 from .dashboard_runtime import ensure_dashboard
 from .device import AndroidDevice
@@ -935,7 +936,7 @@ def list_setup_blocks(package: str | None = None, platform: Literal['Android', '
         from .block_picker import pick
         reply.update(pick(case, reply['blocks']))
     if package:
-        notes = [setup_blocks.store() / plat / package / 'NOTES.md' for plat in ([platform] if platform else ['Android', 'iOS'])]
+        notes = [setup_blocks.store() / plat / canonical(package) / 'NOTES.md' for plat in ([platform] if platform else ['Android', 'iOS'])]
         found = [path for path in notes if path.is_file()]
         if found:reply['app_notes'] = found[0].read_text()[:20000]
     return reply
