@@ -2612,8 +2612,10 @@ def mobile_check(session_id: str, id: str, method: Literal['text_present', 'text
                  rules: list[dict[str, Any]] | None = None, tolerance_s: int = 2, case_id: str = '') -> dict[str, Any]:
     """Have Scout judge one condition on a fresh screen and record it as a checkpoint: satisfied, violated or
     not_observable. No model is used. A saved case's described (classification) checkpoint, checked with case_id on the
-    screen where it should hold, comes back needs_review with that step's screenshot: open it with get_run_screenshot,
-    then record your verdict with review_check (labelled as the assistant's).
+    screen where it should hold, is shown to Jev with that step's screenshot: a confident Jev pass comes back satisfied
+    with judged_by=jev (no need to open the image; Jev never fails a check). Otherwise it comes back needs_review: open
+    the screenshot with get_run_screenshot, then record your verdict with review_check (labelled as the assistant's),
+    which can also overrule a Jev pass.
     - text_present / text_absent: case-insensitive substring of the screen text (control labels are not screen text).
     - text_matches: case-insensitive regular expression in `expected`, for formats whose value varies (\\d{2}-\\d{2}).
     - control_state: the one control labeled exactly `expected` is in `state`. absent: no control has that label, alone or

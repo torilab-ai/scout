@@ -94,7 +94,8 @@ class DriverTests(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp())
         for target in ('scout_mobile.driver.ROOT', 'scout_mobile.device_lease.ROOT'):
             patcher = patch(target, self.root);patcher.start();self.addCleanup(patcher.stop)
-        env = patch.dict(os.environ, {'SCOUT_TEST_EMAIL': 'tester@example.com', 'SCOUT_TEST_PASSWORD': 'Secret-123'})
+        # Jev's image pass stays off unless a test turns it on, so no test reaches the live API.
+        env = patch.dict(os.environ, {'SCOUT_TEST_EMAIL': 'tester@example.com', 'SCOUT_TEST_PASSWORD': 'Secret-123', 'SCOUT_JEV_IMAGE_PASS': 'off'})
         env.start();self.addCleanup(env.stop)
         self.addCleanup(self.end_all)
 
@@ -709,6 +710,44 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(kept['verdict'], 'needs_review')
         # Unreviewed, the case cannot pass.
         self.assertEqual(self.covered(session)[0]['covered_cases'][0]['status'], 'Inconclusive')
+
+    def jev_says(self, noul):
+        answer = {'pass': noul is not None and noul >= 0.8, 'noul': noul, 'model': 'jev-test', 'note': 'synthetic'}
+        return patch.object(driver.image_judge, 'judge', lambda image, expected, title: answer)
+
+    def test_confident_jev_passes_a_described_checkpoint(self):
+        reply, _ = self.start(screen(button('Save'), text='Almost there'), covers=[self.cover(self.point('ai', 'The story card shows', 'classification'))])
+        session = reply['data']['session_id']
+        with self.jev_says(0.93):
+            kept = driver.call(session, 'check', 'check', 'ai', '', case_id=self.CASE)['data']
+        self.assertEqual((kept['verdict'], kept['judged_by']), ('satisfied', 'jev'))
+        self.assertIn('Passed by Jev', kept['next'])
+        ended, saved = self.covered(session)
+        self.assertEqual(ended['covered_cases'][0]['status'], 'Passed')
+        result = saved['covered_cases'][0]['checkpoint_results'][0]
+        self.assertEqual((result['judged_by'], result['confidence'], result['jev']['noul']), ('jev', 0.93, 0.93))
+        self.assertIn('Passed by Jev from screenshots', saved['covered_cases'][0]['notes'])
+
+    def test_unsure_or_negative_jev_leaves_it_to_the_assistant(self):
+        for noul in (0.75, 0.02, None):
+            reply, _ = self.start(screen(button('Save'), text='Almost there'), serial=f'fake-{noul}',
+                                  covers=[self.cover(self.point('ai', 'The story card shows', 'classification'))])
+            session = reply['data']['session_id']
+            with self.jev_says(noul):
+                kept = driver.call(session, 'check', 'check', 'ai', '', case_id=self.CASE)['data']
+            self.assertEqual(kept['verdict'], 'needs_review')
+            self.assertNotIn('judged_by', kept)
+            self.assertEqual(self.covered(session)[0]['covered_cases'][0]['status'], 'Inconclusive')
+
+    def test_assistant_can_overrule_a_jev_pass(self):
+        reply, _ = self.start(screen(button('Save'), text='Almost there'), covers=[self.cover(self.point('ai', 'The story card shows', 'classification'))])
+        session = reply['data']['session_id']
+        with self.jev_says(0.9):
+            kept = driver.call(session, 'check', 'check', 'ai', '', case_id=self.CASE)['data']
+        driver.note_image_viewed(kept['run_id'], kept['screenshot'])
+        overruled = driver.call(session, 'review_check', 'review_check', self.CASE, 'ai', 'violated', 'The card shows a loading skeleton, not the story.')['data']
+        self.assertEqual((overruled['verdict'], overruled['judged_by']), ('violated', 'assistant'))
+        self.assertEqual(self.covered(session)[0]['covered_cases'][0]['status'], 'Failed')
 
     def test_covered_case_without_checks_gets_no_result(self):
         reply, _ = self.start(screen(button('Save')), covers=[self.cover(self.point('a', 'Highlight'))])

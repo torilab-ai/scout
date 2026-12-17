@@ -34,6 +34,7 @@ from .checkpoints import CONTROL_STATES, STATES_TEXT, control_state
 from .config import ROOT, getenv, named_account
 from .device import INPUT_LIMIT, TOUCH_MARGIN, DeviceError, Element, Screen, TargetCovered, clear_press_point, point_element, scroll_areas, text_rects
 from .execution_runtime import Boundary, ExecutionBlocked, Protocol, check_text_entry, stop_reason
+from . import image_judge
 from .model import is_credential_field
 from .safety import (CONSENT_GATE, CONSENT_WORD, CREDENTIAL_MANAGER, GUARD_TEXT, PRIVATE_CODE_FIELD, SWIPE_INSTRUCTION,
                      known_credential_prompt, STORE_PACKAGE, money_refusal, store_payment_sheet, store_refusal, test_payment)
@@ -402,8 +403,10 @@ class DriverSession(WebSessionMixin):
             required = [item['verdict'] for item in results if item['required']]
             status = 'Failed' if 'violated' in required else 'Passed' if required and set(required) == {'satisfied'} else 'Inconclusive'
             reviewed = [item['id'] for item in results if item.get('judged_by') == 'assistant']
+            passed_by_jev = [item['id'] for item in results if item.get('judged_by') == 'jev']
             note = (f'Driver session {self.run_id}: the host chose the actions; Scout checked this case\'s own checkpoints (v{case["revision"]}).'
                     + (f' Judged by the assistant from screenshots, not by Scout: {", ".join(reviewed)}.' if reviewed else '')
+                    + (f' Passed by Jev from screenshots (confident passes only; Jev never fails a check): {", ".join(passed_by_jev)}.' if passed_by_jev else '')
                     + (' The case\'s starting conditions were not checked by Scout.' if case.get('has_starting_conditions') else ''))
             found.append({'case_id': case['id'], 'workspace_id': case['workspace_id'], 'revision': case['revision'], 'title': case['title'],
                           'status': status, 'notes': note, 'checkpoint_results': results})
@@ -1019,9 +1022,10 @@ class DriverSession(WebSessionMixin):
         return reply
 
     def _capture_for_review(self, case_id: str, case: dict[str, Any], checkpoint: dict[str, Any], context_text: str) -> dict[str, Any]:
-        """A saved case's described checkpoint is never judged by a model in a driver session. Scout keeps the screen and
-        its screenshot as evidence and marks the checkpoint needs_review; the host opens that screenshot
-        (get_run_screenshot) and records its own verdict with review_check, labelled as the assistant's."""
+        """Scout keeps the screen and its screenshot as evidence for a saved case's described checkpoint. Jev may pass it
+        when it is confident the screenshot shows the expected result (judged_by=jev, see image_judge); otherwise it is
+        needs_review: the host opens that screenshot (get_run_screenshot) and records its own verdict with review_check,
+        labelled as the assistant's. Jev never fails a checkpoint, and the host can still overrule a Jev pass."""
         screen, foreground = self._keyboard_down_for_evidence(*self._fresh())
         now = self._device_time()
         text = self.agent.redact(screen.text)
@@ -1038,13 +1042,36 @@ class DriverSession(WebSessionMixin):
         case['verdicts'][checkpoint['id']] = {**checkpoint, 'verdict': verdict, 'confidence': 0.0, 'reason': reason,
                                               'evidence_steps': [entry['step']], 'observed': text[:2000], 'attempts': attempts,
                                               'screenshot': entry['screenshot']}
-        if verdict == 'needs_review':self.reviewable[(case_id, checkpoint['id'])] = entry
+        judged_by = None
+        if verdict == 'needs_review':
+            self.reviewable[(case_id, checkpoint['id'])] = entry
+            jev = self._jev_image_pass(case, checkpoint, entry)
+            case['verdicts'][checkpoint['id']]['jev'] = {key: jev[key] for key in ('noul', 'model', 'note')}
+            if jev['pass']:
+                verdict, judged_by = 'satisfied', 'jev'
+                reason = f"Jev judged the step {entry['step']} screenshot ({entry['screenshot']}) shows the expected result ({jev['noul']}; {jev['model']})."
+                case['verdicts'][checkpoint['id']].update(verdict=verdict, confidence=jev['noul'], reason=reason, judged_by='jev')
+                self.agent.history.append({'step': len(self.agent.history), 'driver': True, 'operation': 'REVIEW', 'check_id': checkpoint['id'], 'case_id': case_id,
+                                           'verdict': verdict, 'judged_by': 'jev', 'confidence': jev['noul'], 'evidence_step': entry['step'], 'screenshot': None,
+                                           'label': self.agent.redact(checkpoint['expected'])[:200], 'elapsed_ms': self.agent.elapsed_ms()})
+                self.agent._save_partial_trace()
         left = [item['id'] for item in case['checkpoints'] if item['required'] and case['verdicts'].get(item['id'], {}).get('verdict') != 'satisfied']
-        return {'id': checkpoint['id'], 'case_id': case_id, 'verdict': verdict, 'reason': reason, 'attempts': attempts, 'step': entry['step'],
+        reply = {'id': checkpoint['id'], 'case_id': case_id, 'verdict': verdict, 'reason': reason, 'attempts': attempts, 'step': entry['step'],
                 'required_left': left, 'device_time': now, 'run_id': self.run_id, 'screenshot': entry['screenshot'], 'expected': checkpoint['expected'],
-                'next': ('get_run_screenshot(run_id, screenshot), then review_check(session_id, case_id, id, verdict, reason)'
+                'next': ('Passed by Jev: no need to open the screenshot. Overrule it with get_run_screenshot then review_check only if you doubt it.'
+                         if judged_by == 'jev' else
+                         'get_run_screenshot(run_id, screenshot), then review_check(session_id, case_id, id, verdict, reason)'
                          if verdict == 'needs_review' else 'Reach the screen the expectation is about, then check again.'),
                 'snapshot': self._reply_snapshot(self.last_snapshot, self._take(screen, foreground))}
+        if judged_by:reply['judged_by'] = judged_by
+        return reply
+
+    def _jev_image_pass(self, case: dict[str, Any], checkpoint: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
+        """Jev's answer on the kept screenshot; no pass when the image is missing."""
+        path = self.agent.output / str(entry.get('screenshot'))
+        if not entry.get('screenshot') or not path.is_file():
+            return {'pass': False, 'noul': None, 'model': '', 'note': 'No screenshot was kept for this step.'}
+        return image_judge.judge(path.read_bytes(), checkpoint['expected'], case.get('title', ''))
 
     def _keyboard_down_for_evidence(self, screen, foreground):
         """A screen with a focused text field is captured only with the keyboard down (its suggestions can be personal).
