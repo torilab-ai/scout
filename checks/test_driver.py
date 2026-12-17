@@ -12,6 +12,8 @@ from unittest.mock import patch
 from scout_mobile import driver
 from scout_mobile.device import DeviceError, Element, Screen
 from scout_mobile.skill_import import draft_path
+from checks.tool_patch import patch_driver
+from scout_mobile import image_judge
 
 
 # These tests check what the guards refuse; guards are off by default, so turn them on here.
@@ -92,8 +94,8 @@ class FakeDevice:
 class DriverTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
-        for target in ('scout_mobile.driver.ROOT', 'scout_mobile.device_lease.ROOT'):
-            patcher = patch(target, self.root);patcher.start();self.addCleanup(patcher.stop)
+        self.enterContext(patch_driver('ROOT', self.root))
+        patcher = patch('scout_mobile.device_lease.ROOT', self.root);patcher.start();self.addCleanup(patcher.stop)
         # Jev's image pass stays off unless a test turns it on, so no test reaches the live API.
         env = patch.dict(os.environ, {'SCOUT_TEST_EMAIL': 'tester@example.com', 'SCOUT_TEST_PASSWORD': 'Secret-123', 'SCOUT_JEV_IMAGE_PASS': 'off'})
         env.start();self.addCleanup(env.stop)
@@ -584,7 +586,7 @@ class DriverTests(unittest.TestCase):
         fake.hide_keyboard = hide
 
     def test_evidence_presses_back_only_while_the_keyboard_is_up(self):
-        with patch.object(driver, 'KEYBOARD_SETTLE_SECONDS', 0):
+        with patch_driver('KEYBOARD_SETTLE_SECONDS', 0):
             # Keyboard up on both reads: Back closes it, the chat stays, and the check is kept on the chat.
             reply, fake = self.start(self.CHAT(), covers=self.review_case())
             self.evidence_keyboard(fake, [True, True], after=self.CHAT_DOWN())
@@ -604,7 +606,7 @@ class DriverTests(unittest.TestCase):
 
     def test_a_keyboard_that_closes_itself_gets_no_back(self):
         # Up at the first read, down a moment later (the app closed it after Send): Scout presses nothing.
-        with patch.object(driver, 'KEYBOARD_SETTLE_SECONDS', 0):
+        with patch_driver('KEYBOARD_SETTLE_SECONDS', 0):
             reply, fake = self.start(self.CHAT(), covers=self.review_case())
             self.evidence_keyboard(fake, [True, False], after=self.INBOX())
             checked = driver.call(reply['data']['session_id'], 'check', 'check', 'dot', '', case_id=self.CASE)['data']
@@ -613,7 +615,7 @@ class DriverTests(unittest.TestCase):
 
     def test_a_back_that_leaves_the_screen_is_never_judged(self):
         # The device still said the keyboard was up, but Back reached the app and the chat went to Inbox.
-        with patch.object(driver, 'KEYBOARD_SETTLE_SECONDS', 0):
+        with patch_driver('KEYBOARD_SETTLE_SECONDS', 0):
             reply, fake = self.start(self.CHAT(), covers=self.review_case())
             session = reply['data']['session_id']
             self.evidence_keyboard(fake, [True, True], after=self.INBOX())
@@ -716,7 +718,7 @@ class DriverTests(unittest.TestCase):
 
     def jev_says(self, noul):
         answer = {'pass': noul is not None and noul >= 0.8, 'noul': noul, 'model': 'jev-test', 'note': 'synthetic'}
-        return patch.object(driver.image_judge, 'judge', lambda image, expected, title: answer)
+        return patch.object(image_judge, 'judge', lambda image, expected, title: answer)
 
     def test_confident_jev_passes_a_described_checkpoint(self):
         reply, _ = self.start(screen(button('Save'), text='Almost there'), covers=[self.cover(self.point('ai', 'The story card shows', 'classification'))])
@@ -1196,7 +1198,7 @@ class DriverBlockTests(DriverTests.__bases__[0]):
         session = reply['data']['session_id']
         for _ in range(12):
             self.assertEqual(driver.call(session, 'block', 'block', 'open_next')['data']['status'], 'Passed')
-        with patch.object(driver, 'MAX_BLOCKS', 12):
+        with patch_driver('MAX_BLOCKS', 12):
             refused = driver.call(session, 'block', 'block', 'open_next')['error']
         self.assertEqual((refused['code'], refused['suggestion']), ('ACTION_LIMIT', 'End this session and start a new one.'))
 
