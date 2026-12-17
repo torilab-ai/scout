@@ -405,7 +405,11 @@ def draft_path(trace: list[dict[str, Any]], package: str, texts: list[str] | Non
             continue  # replayed by a setup block: the path names the block instead of copying its steps
         if operation == 'BLOCK':
             for record in entry.get('blocks') or []:
-                actions.append({'id': record['action_id'], 'operation': 'USE_BLOCK', 'package': record['package'], 'block': record['block'], 'params': record['params']})
+                use = {'id': record['action_id'], 'operation': 'USE_BLOCK', 'package': record['package'], 'block': record['block'], 'params': record['params']}
+                # A block's `after` chain replays the block run just before it (open_inbox, then open_chat after
+                # open_inbox): the path needs it once, and a repeated step ID would not save.
+                if actions and actions[-1] == use:continue
+                actions.append(use)
             if entry.get('status') != 'Passed':
                 review.append(f'Step {step}: setup block {label!r} stopped and the rest of its route was done by hand; check the steps after it.')
             before = screen or before
