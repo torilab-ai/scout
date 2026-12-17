@@ -12,7 +12,7 @@ The public `/docs` page describes concepts, execution philosophy, integrations, 
 
 ## Prompt-run report sync
 
-When an MCP `run_android_test_from_prompt` call completes, it returns a dashboard URL containing the project and local run ID. The MCP server starts the local dashboard and bridge on demand when dashboard dependencies are installed. Opening the URL imports the run, saves an on-demand test snapshot, uploads its evidence, deduplicates the run, and opens the report. **Test cases → Refresh** reloads dashboard data and, when the local runner is connected, imports local prompt runs and retries missing evidence without duplicating cases or runs. Runs retain a compact decision summary in their timeline; the full Jev request/response is kept in the `jev-output.json` evidence file. Project names are labels entered on cases or supplied to MCP; use consistent project labels to filter the Canvas and test library.
+When an MCP `run_mobile_test_from_prompt` call completes, it returns a dashboard URL containing the project and local run ID. The MCP server starts the local dashboard and bridge on demand when dashboard dependencies are installed. Opening the URL imports the run, saves an on-demand test snapshot, uploads its evidence, deduplicates the run, and opens the report. **Test cases → Refresh** reloads dashboard data and, when the local runner is connected, imports local prompt runs and retries missing evidence without duplicating cases or runs. Runs retain a compact decision summary in their timeline; the full Jev request/response is kept in the `jev-output.json` evidence file. Project names are labels entered on cases or supplied to MCP; use consistent project labels to filter the Canvas and test library.
 
 ## Run Scout from the dashboard
 
@@ -81,7 +81,7 @@ Cases accept up to 12 checkpoints. Each has a unique `id`, observable `expected`
 - Reports include verdict, expected behavior, confidence/method, reason, observed data, and referenced trace steps. Screenshot links appear when a captured artifact exists. Credential screenshot restrictions remain in effect. The final trace event `VERIFY_CHECKPOINTS` carries the structured report.
 - Insight shows the latest run per case. Required checkpoint violations are **possible bugs**, not confirmed defects; missing evidence is a verification gap. Old failures stay in a separate legacy category. Existing runs are not retroactively classified.
 
-MCP callers should call `get_test_case_template` before authoring tests. `run_android_test_from_prompt` exposes a typed checkpoint schema plus suite, preconditions, and ticket key. New calls need checkpoints or a legacy text assertion. Explore the app, map each acceptance criterion to an observable expectation, and avoid inventing evidence for backend-only or pixel-only requirements. Checkpoints take precedence over `assertion_text` when provided. Restart/reload the MCP server to publish the updated tool schema.
+MCP callers should call `get_test_case_template` before authoring tests. `run_mobile_test_from_prompt` exposes a typed checkpoint schema plus suite, preconditions, and ticket key. New calls need checkpoints or a legacy text assertion. Explore the app, map each acceptance criterion to an observable expectation, and avoid inventing evidence for backend-only or pixel-only requirements. Checkpoints take precedence over `assertion_text` when provided. Restart/reload the MCP server to publish the updated tool schema.
 
 ### Logs, device info, and review notes
 

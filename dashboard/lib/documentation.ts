@@ -247,7 +247,7 @@ export const documentation: DocSection[] = [
         ['Define & discover', 'get_test_case_template · list_android_devices · search_android_packages · list_ios_devices'],
         ['Saved library', 'list_test_workspaces · list_test_cases · get_test_case · list_test_suites · get_test_case_history · get_saved_run'],
         ['Execute & monitor', 'run_test_case · run_test_suite · get_run_progress · enter_text · stop_run · sync_run_result'],
-        ['Direct runs', 'run_mobile_test · run_mobile_test_from_prompt · run_android_test (compatibility) · list_recent_runs · get_run_result'],
+        ['Direct runs', 'run_mobile_test · run_mobile_test_from_prompt · list_recent_runs · get_run_result'],
         ['Evidence & verification', 'list_run_evidence · get_run_evidence · get_run_screenshot · export_run_evidence_bundle · prepare_run_verification · record_run_verification'],
         ['Review & investigate', 'get_failure_investigation · compare_platform_runs · record_checkpoint_review · add_review_note'],
         ['Sandbox definitions', 'get_sandbox_template · prepare_sandbox_certificate · list_sandbox_scenarios · save_sandbox_scenario · validate_sandbox_scenario · create_sandbox_variant · get_sandbox_run_report'],

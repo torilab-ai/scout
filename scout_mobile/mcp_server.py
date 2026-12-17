@@ -2379,11 +2379,6 @@ def list_ios_devices() -> dict[str, Any]:
     return {"devices": devices, "count": len(devices)}
 
 
-@mcp.tool()
-def run_android_test(case_file: str, package: str | None = None, serial: str | None = None, max_steps: int = 40, adb: str | None = None, authorizations: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Compatibility entry point. Prefer run_mobile_test for platform-aware exported cases."""
-    return run_mobile_test(case_file, package, serial, max_steps, adb, authorizations=authorizations)
-
 # ----- Driver mode: the host agent drives the device one action at a time; Scout runs no model. -----
 
 @mcp.tool()
@@ -2391,46 +2386,26 @@ def mobile_session_start(package: str, platform: Literal['Android', 'iOS', 'Web'
                          title: str = '', launch: bool = True, allow_consent: bool = True, allowed_packages: list[str] | None = None,
                          allow_purchase: bool = True, allow_delete_account: bool = True, allow_transfer: bool = True, allow_store_checkout: bool = True,
                          project: str = 'General', ticket_key: str = '', account: str = '', test_email: str = '', test_password: str = '',
-                         reply_detail: Literal['full', 'changes'] = 'full', adb: str | None = None,
+                         reply_detail: Literal['full', 'changes'] = 'changes', adb: str | None = None,
                          case_ids: list[str] | None = None, guards: Literal['on', 'off'] | None = None, workspace_id: str = '') -> dict[str, Any]:
-    """Start a driver-mode session, the default way to explore and verify on a device: you choose every action,
-    Scout runs no model and judges each mobile_check. Holds the device lease until
-    mobile_session_end (or 15 idle minutes), so no other Scout run can use the device meanwhile.
+    """Start a driver-mode session, the default way to explore and verify on a device: you choose every action, Scout
+runs no model and judges each mobile_check. Holds the device lease until mobile_session_end (or 15 idle minutes).
 
-    Loop: read the snapshot, act on one of its refs (mobile_tap / mobile_type / mobile_swipe ...), read the snapshot
-    each action returns. Refs look like `@s1a2b3c4d5:e3` and belong to one snapshot; they fail closed with STALE_REF
-    or AMBIGUOUS_TARGET instead of guessing, so take a fresh snapshot then. Every reply is one envelope:
-    `ok`, then `data` or `error` with `code`, `suggestion` and `disposition.retry` (retry only when it is `safe`).
-    Purchase, consent, credential and app-boundary guards apply to every action. allow_consent defaults to true (test
-    builds): terms and permission prompts may be accepted; pass allow_consent=false to keep them refused. allow_purchase
-    also defaults to true: in-app buy, purchase, subscribe and paywall controls may be tapped. Account deletion
-    (allow_delete_account), transfer or withdrawal (allow_transfer) and the store payment sheet (allow_store_checkout) are
-    allowed too; the store sheet only while it shows a test payment (sandbox or test card), else STORE_CHECKOUT. Pass any of them as false to refuse it (CONSEQUENTIAL_CONTROL); use a disposable named account when a
-    session may delete it or move its balance. Actions run only while the target app is
-    in front (mobile_back is also allowed outside it); allowed_packages declares up to 5 other apps the user approved
-    acting in, such as a helper package the app opens (never a store or credential manager).
-    Evidence goes to runner-output/<run_id>; `project` and `ticket_key` file it in the dashboard, where the
-    ended session is saved as a "Driver session" run. `account` picks a named test account from the local
-    provider (SCOUT_ACCOUNT_<NAME>_EMAIL / _PASSWORD in .env) for mobile_type credential=email|password; omit it for
-    SCOUT_TEST_EMAIL / SCOUT_TEST_PASSWORD. When the user gives an account in the prompt, pass it as test_email and
-    test_password instead: it lives only in this session's memory, is redacted from evidence, and is typed only through
-    mobile_type credential=email|password. Never pass credentials as mobile_type text.
-    reply_detail='changes' makes action replies list only what changed since the last snapshot (added, changed and
-    removed controls, new and gone text); unchanged controls keep their earlier refs. mobile_snapshot stays complete.
-    case_ids names up to 6 saved cases this session covers (current revision, same platform and app). Check their own
-    checkpoints with mobile_check(case_id=..., id=<checkpoint id>); ending the session records a result on each case, which
-    passes only when every required checkpoint was checked and satisfied.
-    On an Android permission dialog, mobile_tap accepts its deny-style button; granting needs allow_consent (on by default).
-    platform='Web' drives a desktop Chrome through agent-browser instead of a device: `package` is the start URL (or a
-    bare host), the session's package becomes the site's host, and allowed_packages lists other hosts it may act on.
-    No serial is needed; each Web session gets its own browser (set SCOUT_WEB_HEADED=1 to watch it). mobile_swipe
-    scrolls, mobile_back is browser Back, and the same refs, checks, guards and evidence apply.
-    Guards are off by default (SCOUT_GUARDS in .env, which `guards` overrides), so test runs are not blocked: the store
-    sheet's real-card refusal, the credential-typing refusals (host text may go into password, PIN and OTP fields, and
-    only the configured test credentials are redacted), and the app boundary (any app, System UI included; allowed_packages
-    is then not needed) do not apply. Pass guards='on' when the user wants them. The consent, purchase, deletion and
-    transfer flags apply either way.
-    """
+Loop: read the snapshot, act on one of its refs (`@s1a2b3c4d5:e3`, valid for that snapshot), read the snapshot the
+action returns. STALE_REF or AMBIGUOUS_TARGET means take a fresh snapshot. Replies are `ok` then `data`, or `error`
+with `code`, `suggestion` and `disposition.retry` (retry only when `safe`).
+- reply_detail: 'changes' (default) lists only what changed since the last snapshot, or the full screen when that is
+  smaller; unchanged controls keep their refs. 'full' sends the whole screen each time. mobile_snapshot is complete.
+- case_ids: up to 6 saved cases this session covers; check their checkpoints with mobile_check(case_id=..., id=...).
+- allow_consent, allow_purchase, allow_delete_account, allow_transfer, allow_store_checkout: true by default (test
+  builds); false refuses that action. guards='on' turns on the real-card, credential-typing and app-boundary guards
+  (off by default, SCOUT_GUARDS in .env). allowed_packages: up to 5 other apps the user approved.
+- account picks a named .env test account; test_email/test_password pass one the user gave for this session only.
+  Type them with mobile_type credential=email|password, never as text.
+- project / ticket_key file the run on the dashboard; workspace_id picks the workspace (else the cases').
+- platform='Web': `package` is the start URL, no serial (docs/web-agent-browser.md).
+The reply carries `code_warning` when the Scout code changed after this server started: reload it before testing a fix.
+Details: docs/mcp.md, "Driver mode"."""
     load_local_env()
     adb_path = adb or getenv("ADB_PATH") or "adb"
     try:
@@ -2618,26 +2593,20 @@ def mobile_check(session_id: str, id: str, method: Literal['text_present', 'text
                  context_text: str = '', timeout_ms: int = 0, poll_ms: int = 250, near_text: str = '', since: str = '',
                  rules: list[dict[str, Any]] | None = None, tolerance_s: int = 2, case_id: str = '') -> dict[str, Any]:
     """Have Scout judge one condition on a fresh screen and record it as a checkpoint: satisfied, violated or
-    not_observable. No model is used. A saved case's described (classification) checkpoint, checked with case_id on the
-    screen where it should hold, is shown to Jev with that step's screenshot: a confident Jev pass comes back satisfied
-    with judged_by=jev (no need to open the image; Jev never fails a check). Otherwise it comes back needs_review: open
-    the screenshot with get_run_screenshot, then record your verdict with review_check (labelled as the assistant's),
-    which can also overrule a Jev pass.
-    - text_present / text_absent: case-insensitive substring of the screen text (control labels are not screen text).
-    - text_matches: case-insensitive regular expression in `expected`, for formats whose value varies (\\d{2}-\\d{2}).
-    - control_state: the one control labeled exactly `expected` is in `state`. absent: no control has that label, alone or
-      with a badge ("Emotions, NEW"); it needs context_text, and a label you saw in a run where the control was shown.
-    - time_label: the relative-time label for an item created at `since` (ISO 8601 with offset, e.g. the device_time of
-      the step that created it), computed from `rules` against the device clock when the screen is read. Rules are tried
-      in order: {"under": "1m", "text": "Just now"}, {"under": "1h", "text": "{minutes}m"}, {"under": "24h",
-      "text": "{hours}h"}, {"under": "7d", "text": "{days}d"}, {"same_year": true, "text": "{MM}-{dd}"},
-      {"text": "{yyyy}-{MM}-{dd}"}; ages round down; tolerance_s accepts labels for ages within ± that many seconds.
-    context_text must be on screen or the verdict is not_observable (absence on the wrong screen is never a failure).
-    near_text limits a text check to the text items next to it, so a label is matched to its own row.
-    timeout_ms polls until the condition holds. Re-checking the same id records a new attempt; the latest verdict
-    counts. A session with checks ends Passed, Failed or Inconclusive from its required checks (at most 12).
-    case_id (one of the session's case_ids) checks that saved case's checkpoint `id` as the case defines it: leave method,
-    expected and state out. text_absent then needs context_text. The verdict counts for that case only."""
+not_observable.
+- text_present / text_absent: case-insensitive substring of the screen text (control labels are not screen text).
+- text_matches: case-insensitive regular expression in `expected`, for values that vary (two digits, a dash, two digits).
+- control_state: the one control labeled exactly `expected` is in `state`; absent (no control has that label, alone
+  or with a badge) needs context_text.
+- time_label: the relative-time label of an item created at `since` (ISO 8601), from `rules` against the device
+  clock; see docs/mcp.md for the rule format and tolerance_s.
+context_text must be on screen or the verdict is not_observable; near_text limits a text check to its own row;
+timeout_ms polls until the condition holds. Re-checking an id records a new attempt; the latest counts. The session
+ends Passed, Failed or Inconclusive from its required checks (at most 12).
+case_id (one of the session's case_ids) checks that case's checkpoint `id` as the case defines it: leave method,
+expected and state out. A described (classification) checkpoint goes to Jev with that step's screenshot: a confident
+pass comes back satisfied with judged_by=jev; otherwise needs_review, with `jev` saying what Jev answered: open the
+screenshot with get_run_screenshot and record your verdict with review_check (which can also overrule a Jev pass)."""
     from . import driver
     return driver.call(session_id, 'check', 'check', id, method or '', expected, state, required, context_text, timeout_ms, poll_ms,
                        near_text, since, rules, tolerance_s, case_id)
@@ -2657,41 +2626,35 @@ def review_check(session_id: str, case_id: str, id: str, verdict: Literal['satis
 @mcp.tool()
 def mobile_block(session_id: str, name: str, params: dict[str, dict[str, str]] | None = None, shared_params: dict[str, str] | None = None,
                  account_username: str = '', resume: bool = False) -> dict[str, Any]:
-    """Replay a saved setup block (list_setup_blocks) inside this driver session, after the blocks its `after` chain
-    needs: Scout runs its typed actions with no model choosing steps, and every action is recorded in this session's
-    run, beside your own steps and checks. params maps a block name to its params; shared_params (e.g. {"name": "Mio"})
-    goes to every block in the chain that declares it. Pass account_username when a block checks the account. Passed
-    means the block's ends_on_text is on screen; Stopped names the action that broke, and you carry on from the
-    current screen yourself (Scout never hands the rest to Jev in a driver session). Use it for the route to a case's
-    first step instead of tapping through it; also available as a mobile_batch step {"op": "block", ...}.
-    resume=true starts after the furthest block of the chain whose end text is on screen now, when the last replay on
-    this device ran it with the same params (reply: resumed_after). Use it when the previous case left the app on that
-    route and the case does not need a fresh start; changes made by hand since the last replay stay."""
+    """Replay a saved setup block (list_setup_blocks) in this session, after the blocks its `after` chain needs, with no
+model choosing steps; its actions are recorded in this session's run. Use it to reach a case's first step instead of
+tapping through the route. params maps a block name to its params; shared_params goes to every block in the chain
+that declares it; account_username when a block checks the account. Passed means its ends_on_text is on screen;
+Stopped names the action that broke, and you carry on from that screen yourself. resume=true starts after the
+furthest block of the chain whose end text is on screen now (when the last replay on this device used the same
+params; reply: resumed_after). Also a mobile_batch step {"op": "block", ...}."""
     from . import driver
     return driver.call(session_id, 'block', 'block', name, params, shared_params, account_username, resume)
 
 
 @mcp.tool()
 def mobile_batch(session_id: str, steps: list[dict[str, Any]], until_text: str | None = None, save_as: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Run up to 20 steps in one call. Each step is {"op": ...} with that tool's arguments: tap/clear (ref, or an
-    exact label, or a resource id), long_press (a target or text, optional hold_ms), type (+ text or credential,
-    optional keep_keyboard), swipe (direction, optional target or text inside the area), back,
-    wait (text or absent_text, timeout_ms), check (check_id, method, expected, state, context_text, timeout_ms, case_id),
-    find (query), snapshot, block (name, params, shared_params, account_username, resume: as mobile_block),
-    read (optional label): its result carries that screen's text, so you can batch through screens you must judge
-    (an AI-written story, a counter) and read them afterwards instead of stopping at each. Any step may carry
-    expect_text (and expect_ms, default 3000): it runs only once that text is on screen; otherwise the batch stops
-    there (stopped "expect_text") and returns that screen, so a surprise screen never receives the later steps. tap, long_press, type, clear, swipe and back may also carry wait_text (and timeout_ms,
-    default 5000): the step then ends once that text is on screen, so a known path needs no separate wait steps; if it
-    does not appear the step fails with TIMEOUT after the input was delivered. Every step is guarded and recorded like a single call. The batch stops at the first
-    failure (ok false; error.details lists the results so far) or as soon as `until_text` is on screen. Only the final
-    screen is returned, so end the batch at a screen you still have to read. A label or id target is resolved on the screen as it is when that step runs and must match
-    exactly one control; otherwise the step fails closed.
-    save_as {"name", "ends_on_text", optional "description", "starts_from", "ends_on", "params", "replace"} saves a
-    batch whose steps all ran as a setup block in the session's workspace: the route only (checks and reads are left
-    out), with each typed text as a param (or the names you give in params, mapped to the values used). A replayed
-    block may be the first step; it becomes the new block's `after`. The reply says saved_block or save_error. When the
-    same route has run in two sessions the reply adds suggest_save."""
+    """Run up to 20 steps in one call; only the final screen is returned, so end at a screen you still have to read.
+Each step is {"op": ...} with that tool's arguments: tap / clear (ref, exact label or resource id), long_press
+(target or text, hold_ms), type (text or credential, keep_keyboard), swipe (direction, optional target or text),
+back, wait (text or absent_text, timeout_ms), check (check_id, method, expected, state, context_text, timeout_ms,
+case_id), find (query), snapshot, block (as mobile_block), read (optional label: the result carries that screen's
+text, to judge it afterwards).
+- expect_text (expect_ms, default 3000) on any step: run it only once that text is on screen, else stop there
+  (stopped "expect_text").
+- wait_text (timeout_ms, default 5000) on tap, long_press, type, clear, swipe and back: the step ends once that text
+  is on screen (TIMEOUT after the input was delivered if not).
+- until_text stops the batch as soon as that text is on screen. The batch also stops at the first failure (ok false;
+  error.details lists the results so far). A label or id must match exactly one control when its step runs.
+save_as {"name", "ends_on_text", optional "description", "starts_from", "ends_on", "params", "replace"} saves the
+route (checks and reads left out, typed text as params) as a setup block in the session's workspace; a replayed
+block as the first step becomes its `after`. The reply says saved_block or save_error, and suggest_save when the
+same route ran in two sessions."""
     from . import driver
     return driver.call(session_id, 'batch', 'batch', steps, until_text, save_as)
 
@@ -2729,9 +2692,6 @@ def mobile_list_sessions() -> dict[str, Any]:
     from . import driver
     return {'sessions': driver.sessions()}
 
-
-run_android_test_from_prompt = run_mobile_test_from_prompt
-mcp.add_tool(run_mobile_test_from_prompt, name="run_android_test_from_prompt", description="Compatibility name for run_mobile_test_from_prompt; defaults to Android.")
 
 if __name__ == "__main__":
     main()
