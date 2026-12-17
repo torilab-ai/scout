@@ -1,8 +1,16 @@
 {
   "version": 1,
+  "aliases": {
+    "com.torilab.twomi.uat.reborn": "com.torilab.twomi.uat"
+  },
   "apps": {
     "com.torilab.twomi.uat": {
-      "spends": ["\\bto life\\b", "^unlock\\b", "\\bregenerate\\b", "^create (?:this |an? )?outfit\\b"]
+      "spends": [
+        "\\bto life\\b",
+        "^unlock\\b",
+        "\\bregenerate\\b",
+        "^create (?:this |an? )?outfit\\b"
+      ]
     }
   }
 }

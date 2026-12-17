@@ -25,6 +25,7 @@ from typing import Any, Literal
 
 from pydantic import Field, ValidationError, model_validator
 
+from .app_alias import canonical, rebase
 from .config import ROOT
 from .execution_contract import (ACTION_ID, BLOCK_NAME, ID, PACKAGE, PARAM_NAME, Action, Execution, Strict,
                                  action_features, fingerprint, validate_execution)
@@ -107,7 +108,7 @@ def store() -> Path:
 def _folder(platform: str, package: str, name: str) -> Path:
     if platform not in {'Android', 'iOS'} or not re.fullmatch(PACKAGE, package or '') or not re.fullmatch(BLOCK_NAME, name or ''):
         raise BlockError('Name a block by platform (Android or iOS), app package and block name.')
-    return store() / platform / package / name
+    return store() / platform / canonical(package) / name  # an alias ID reads the saved app's blocks
 
 
 def _revisions(folder: Path) -> list[int]:
@@ -224,11 +225,15 @@ def load(platform: str, package: str, name: str, revision: int | None = None) ->
     chosen = revisions[-1] if revision is None else revision
     if chosen not in revisions:
         raise BlockError(f'Setup block {name!r} has no revision {revision}.')
-    return json.loads((folder / f'{chosen}.json').read_text(encoding='utf-8'))
+    block = json.loads((folder / f'{chosen}.json').read_text(encoding='utf-8'))
+    # Asked for by an alias ID (apps.json): the same block, acting in the ID that was asked for.
+    return rebase(block, block['package'], package) if canonical(package) == block['package'] != package else block
 
 
 def save(value: Any, expected_revision: int = 0) -> dict[str, Any]:
     """Save a new revision. expected_revision is 0 for a new block, else the revision being replaced."""
+    if isinstance(value, dict) and canonical(value.get('package')) != value.get('package'):
+        value = rebase(value, value['package'], canonical(value['package']))  # saved once, under the app's saved ID
     block = validate_block(value)
     folder = _folder(block['platform'], block['package'], block['name'])
     revisions = _revisions(folder)
@@ -299,7 +304,7 @@ def render_map(platform: str, package: str) -> str:
 
 
 def map_path(platform: str, package: str) -> Path:
-    return store() / platform / package / 'MAP.md'
+    return store() / platform / canonical(package) / 'MAP.md'
 
 
 def write_map(platform: str, package: str) -> None:
@@ -310,9 +315,9 @@ def list_blocks(platform: str | None = None, package: str | None = None, query: 
     root = store()
     found = []
     for folder in sorted(root.glob('*/*/*')) if root.is_dir() else []:
-        if (platform and folder.parent.parent.name != platform) or (package and folder.parent.name != package) or not _revisions(folder):
+        if (platform and folder.parent.parent.name != platform) or (package and folder.parent.name != canonical(package)) or not _revisions(folder):
             continue
-        block = load(folder.parent.parent.name, folder.parent.name, folder.name)
+        block = load(folder.parent.parent.name, package or folder.parent.name, folder.name)
         if query and query.casefold() not in ' '.join((block['name'], block['description'], block['starts_from'], block['ends_on'])).casefold():
             continue
         found.append({key: block[key] for key in ('name', 'platform', 'package', 'after', 'starts_from', 'ends_on', 'ends_on_text', 'description', 'params', 'revision', 'fingerprint', 'saved_at')}
