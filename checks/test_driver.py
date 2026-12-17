@@ -1,7 +1,7 @@
 """Driver-mode contract checks with synthetic screens and a fake device; no connected device or model is used."""
 import hashlib
 import json
-from scout_mobile import execution_runtime
+from scout_mobile.runner import execution_runtime
 import time
 import os
 import tempfile
@@ -10,10 +10,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scout_mobile import driver
-from scout_mobile.device import DeviceError, Element, Screen
-from scout_mobile.skill_import import draft_path
+from scout_mobile.devices.device import DeviceError, Element, Screen
+from scout_mobile.contracts.skill_import import draft_path
 from checks.tool_patch import patch_driver
-from scout_mobile import image_judge
+from scout_mobile.judge import image_judge
 
 
 # These tests check what the guards refuse; guards are off by default, so turn them on here.
@@ -95,7 +95,7 @@ class DriverTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
         self.enterContext(patch_driver('ROOT', self.root))
-        patcher = patch('scout_mobile.device_lease.ROOT', self.root);patcher.start();self.addCleanup(patcher.stop)
+        patcher = patch('scout_mobile.runner.device_lease.ROOT', self.root);patcher.start();self.addCleanup(patcher.stop)
         # Jev's image pass stays off unless a test turns it on, so no test reaches the live API.
         env = patch.dict(os.environ, {'SCOUT_TEST_EMAIL': 'tester@example.com', 'SCOUT_TEST_PASSWORD': 'Secret-123', 'SCOUT_JEV_IMAGE_PASS': 'off'})
         env.start();self.addCleanup(env.stop)
@@ -987,7 +987,7 @@ class DriverTests(unittest.TestCase):
         press = next(action for action in draft['actions'] if action['operation'] == 'LONG_PRESS')
         self.assertEqual((press['selector'], press['hold_ms']), ({'text': 'CA-6026 retest'}, 900))
         self.assertIn('long_press', draft['required_capabilities'])
-        from scout_mobile.execution_contract import validate_execution
+        from scout_mobile.contracts.execution_contract import validate_execution
         self.assertEqual(validate_execution(draft)['actions'][0]['operation'], 'LONG_PRESS')
 
     CHAT_XML = ('<hierarchy><node class="android.widget.FrameLayout" scrollable="true" bounds="[0,0][1080,2340]">'
@@ -1020,7 +1020,7 @@ class DriverTests(unittest.TestCase):
                '<XCUIElementTypeTable type="XCUIElementTypeTable" x="0" y="300" width="400" height="200">'
                '<XCUIElementTypeStaticText type="XCUIElementTypeStaticText" label="Hi" x="10" y="310" width="50" height="20"/>'
                '</XCUIElementTypeTable></XCUIElementTypeApplication></AppiumAUT>')
-        from scout_mobile.device import scroll_areas
+        from scout_mobile.devices.device import scroll_areas
         self.assertEqual(scroll_areas(self.chat(xml), 'Hi'), [(0, 300, 400, 500)])
 
     def test_swipe_on_text_never_guesses(self):
@@ -1110,7 +1110,7 @@ class DriverBlockTests(DriverTests.__bases__[0]):
     start = DriverTests.start
 
     def save(self, name, actions, after='', ends='Step 1 of 3', params=None):
-        from scout_mobile import setup_blocks
+        from scout_mobile.contracts import setup_blocks
         setup_blocks.save({'name': name, 'platform': 'Android', 'package': PACKAGE, 'starts_from': 'anywhere', 'ends_on': 'there',
                            'ends_on_text': ends, 'after': after, 'params': params or [], 'actions': actions}, 0)
 
@@ -1190,7 +1190,7 @@ class DriverBlockTests(DriverTests.__bases__[0]):
         self.assertEqual(again.get('resumed_after'), 'open')
 
     def test_a_session_replays_many_blocks(self):
-        from scout_mobile import setup_blocks
+        from scout_mobile.contracts import setup_blocks
         self.blocks_dir()
         setup_blocks.save({'name': 'open_next', 'platform': 'Android', 'package': PACKAGE, 'starts_from': 'any', 'ends_on': 'Next', 'ends_on_text': 'Next',
                            'after': '', 'params': [], 'actions': [{'id': 'next', 'operation': 'TAP', 'package': PACKAGE, 'selector': {'text': 'Next'}}]}, 0)
@@ -1203,7 +1203,7 @@ class DriverBlockTests(DriverTests.__bases__[0]):
         self.assertEqual((refused['code'], refused['suggestion']), ('ACTION_LIMIT', 'End this session and start a new one.'))
 
     def test_a_batch_saved_as_a_block_replays_for_the_next_tester(self):
-        from scout_mobile import setup_blocks
+        from scout_mobile.contracts import setup_blocks
         self.blocks_dir()
         reply, fake = self.start(self.xml_screen('Account'))
         fake.queue = [self.xml_screen('Create'), self.xml_screen('Next', text='Step 1 of 3')]
@@ -1320,7 +1320,7 @@ class SavedRunPromptAccountTests(unittest.TestCase):
     def test_bridge_keeps_the_prompt_account_out_of_files_and_signature_and_hands_it_to_the_job(self):
         import threading, uuid
         from unittest.mock import Mock
-        from scout_mobile import library_sessions as module
+        from scout_mobile.jobs import library_sessions as module
         case = {'id': str(uuid.uuid4()), 'revision': 1, 'title': 'Login', 'goal': 'Log in', 'steps': 'Log in', 'expected': 'Home',
                 'app_id': PACKAGE, 'platform': 'Android'}
         client = Mock(); client.url = 'http://localhost:5173'; client.request.return_value = {'cases': [case]}
@@ -1349,7 +1349,7 @@ class SavedRunPromptAccountTests(unittest.TestCase):
 
     def test_dashboard_job_requests_cannot_inject_an_account(self):
         import threading, uuid
-        from scout_mobile import dashboard_jobs
+        from scout_mobile.jobs import dashboard_jobs
         case = {'id': str(uuid.uuid4()), 'revision': 1, 'goal': 'Log in', 'steps': 'Log in', 'expected': 'Home', 'app_id': PACKAGE, 'platform': 'Android'}
         # A JSON request can only produce a list, never the in-process tuple a saved-library session hands over.
         with patch.object(dashboard_jobs, 'connected', return_value=['synthetic']):
@@ -1359,7 +1359,7 @@ class SavedRunPromptAccountTests(unittest.TestCase):
 
 class ConsentPatternTests(unittest.TestCase):
     def test_pipeline_rule_recognizes_ampersand_and_plus_joins(self):
-        from scout_mobile.agent import Agent
+        from scout_mobile.runner.agent import Agent
         terms = 'Please accept the Terms of Use and Privacy Policy'
         for label in ('Agree & continue', 'Agree and continue', 'Agree + Continue', 'Accept & continue', 'Continue & accept'):
             self.assertTrue(Agent.consent_confirmation_required(label, terms), label)
@@ -1369,7 +1369,7 @@ class ConsentPatternTests(unittest.TestCase):
 class DeviceClockTests(unittest.TestCase):
     def test_android_date_output_becomes_iso_with_offset(self):
         from subprocess import CompletedProcess
-        from scout_mobile.device import AndroidDevice
+        from scout_mobile.devices.device import AndroidDevice
         device = AndroidDevice('fake')
         device.command = lambda *args, **kwargs: CompletedProcess(args, 0, b'2026-11-30T11:49:50+0700\n', b'')
         self.assertEqual(device.device_time(), '2026-11-30T11:49:50+07:00')
@@ -1379,8 +1379,8 @@ class DeviceClockTests(unittest.TestCase):
 
 class TextMatchesCheckpointTests(unittest.TestCase):
     def test_runs_and_saved_cases_accept_and_evaluate_text_matches(self):
-        from scout_mobile.checkpoints import evaluate, validate_checkpoints
-        from scout_mobile.skill_import import check_against_run
+        from scout_mobile.judge.checkpoints import evaluate, validate_checkpoints
+        from scout_mobile.contracts.skill_import import check_against_run
         item = {'id': 'format', 'expected': r'\d{2}-\d{2}', 'scope': 'final', 'required': True, 'method': 'text_matches'}
         self.assertEqual(validate_checkpoints([item])[0]['method'], 'text_matches')
         with self.assertRaises(ValueError):validate_checkpoints([{**item, 'expected': '(a+)+'}])
@@ -1394,7 +1394,7 @@ class TextMatchesCheckpointTests(unittest.TestCase):
 class TextInputClassTests(unittest.TestCase):
     def test_edit_text_subclasses_are_text_fields(self):
         import xml.etree.ElementTree as ET
-        from scout_mobile.device import AndroidDevice
+        from scout_mobile.devices.device import AndroidDevice
         xml = ('<hierarchy><node text="Search" resource-id="app:id/search_src_text" class="android.widget.AutoCompleteTextView" '
                'clickable="true" enabled="true" focused="true" bounds="[0,0][900,120]"/></hierarchy>')
         device = AndroidDevice('fake')
@@ -1406,7 +1406,7 @@ class TextInputClassTests(unittest.TestCase):
 class HintOnlyFieldTests(unittest.TestCase):
     def test_a_field_showing_only_its_hint_is_typed_without_clearing(self):
         from unittest.mock import Mock
-        from scout_mobile.appium_device import AppiumAndroidDevice
+        from scout_mobile.devices.appium_device import AppiumAndroidDevice
         filled = ('<hierarchy><node text="{}" resource-id="app:id/q" class="android.widget.AutoCompleteTextView" clickable="true" '
                   'enabled="true" focused="true" bounds="[0,0][900,120]"/></hierarchy>')
         device = AppiumAndroidDevice('fake')
@@ -1435,7 +1435,7 @@ class HintOnlyFieldTests(unittest.TestCase):
 
 class TextRectsTests(unittest.TestCase):
     def test_finds_exact_visible_text_on_android_and_ios(self):
-        from scout_mobile.device import text_rects
+        from scout_mobile.devices.device import text_rects
         android = ('<hierarchy><node text="CA-6026 retest" displayed="true" bounds="[175,1377][900,1402]"/>'
                    '<node text="CA-6026 retest!" bounds="[0,0][10,10]"/><node content-desc="Hidden" displayed="false" bounds="[0,0][10,10]"/></hierarchy>')
         self.assertEqual(text_rects(Screen(android, [], '', 'a', 1080, 2340), 'CA-6026 retest'), [(175, 1377, 900, 1402)])
@@ -1461,7 +1461,7 @@ class SavedPathGapTests(unittest.TestCase):
     def ios_screen(self):
         import xml.etree.ElementTree as ET
         from unittest.mock import Mock
-        from scout_mobile.ios_device import AppiumIOSDevice
+        from scout_mobile.devices.ios_device import AppiumIOSDevice
         device = AppiumIOSDevice('fake', 'com.twomi.app.uat', 'http://127.0.0.1:4723')
         device.size = Mock(return_value=(430, 932))
         return device._parse(ET.fromstring(self.IOS), self.IOS)
@@ -1469,12 +1469,12 @@ class SavedPathGapTests(unittest.TestCase):
     def test_ios_reader_keeps_disabled_controls_without_actions(self):
         save = next(e for e in self.ios_screen().elements if e.label == 'Save')
         self.assertEqual((save.enabled, save.operations), (False, ()))
-        from scout_mobile.checkpoints import control_state
+        from scout_mobile.judge.checkpoints import control_state
         elements = [e.public() for e in self.ios_screen().elements]
         self.assertIs(control_state(elements, 'Save', 'disabled'), True)
 
     def test_ios_replay_finds_controls_by_identifier_and_refuses_disabled_taps(self):
-        from scout_mobile.execution_runtime import SelectorMissing, locate, locate_press
+        from scout_mobile.runner.execution_runtime import SelectorMissing, locate, locate_press
         screen = self.ios_screen()
         self.assertEqual(locate(screen, {'resource_id': 'button_cover'}, tap=True).label, 'Add cover')
         self.assertEqual(locate(screen, {'text': 'Add cover'}, tap=True).resource_id, 'button_cover')
@@ -1486,7 +1486,7 @@ class SavedPathGapTests(unittest.TestCase):
         self.assertFalse(90 - 8 <= x < 140 + 8 and 322 - 8 <= y < 352 + 8, (x, y))
 
     def test_contract_accepts_long_press_and_core_ios_paths_only(self):
-        from scout_mobile.execution_contract import check_support, validate_execution
+        from scout_mobile.contracts.execution_contract import check_support, validate_execution
         press = {'id': 'p', 'operation': 'LONG_PRESS', 'package': PACKAGE, 'selector': {'text': 'Comment'}, 'hold_ms': 800}
         with self.assertRaisesRegex(ValueError, 'long_press'):
             validate_execution({'schema_version': 2, 'required_capabilities': [], 'actions': [press]})

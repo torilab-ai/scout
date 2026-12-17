@@ -7,23 +7,25 @@ plugins.
 
 ## Layers
 
-`scout_mobile/architecture.py` assigns every module to a layer. A module may
+`scout_mobile/core/architecture.py` assigns every module to a layer. A module may
 import only from its own layer or a lower one. `checks/test_architecture.py`
 enforces this, including lazy imports inside functions, and fails when a new
 module has no layer.
 
-| Rank | Layer | Responsibility | Modules |
+| Rank | Layer | Responsibility | Folder: modules |
 |---|---|---|---|
-| 0 | foundation | Configuration and identity | `config`, `branding`, `architecture` |
-| 1 | platform | Device drivers: observe, act, record | `device`, `appium_runtime`, `appium_device`, `ios_device`, `devices` |
-| 2 | contracts | Pure policy and schema | `execution_contract`, `network_contract`, `temporal`, `validation`, `evidence`, `safety`, `media_verification` |
-| 3 | intelligence | Model-backed judgment | `model`, `checkpoints`, `starting_conditions`, `platform_comparison` |
-| 4 | runtime_services | Side services a run can start | `sandbox*`, `sandbox_variants`, `run_analysis` |
-| 5 | engine | Run orchestration | `engine/` (pipeline + nodes), `agent`, `execution_runtime`, `lifecycle`, `device_lease`, `capabilities`, `driver/` (host-driven sessions: `session` core with `actions`, `checks` and `batch` mixins, `common` limits and errors, the session registry in `__init__`) |
-| 6 | application | Jobs, sessions, dashboard sync | `dashboard_client`, `dashboard_runtime`, `dashboard_jobs`, `batch`, `library_sessions` |
-| 7 | interfaces | Entry points | `__main__` (CLI), `mcp_server` (the `scout-mcp` entry point), `mcp_tools` (the MCP tools, one module per group: devices, cases, blocks, runs, review, accounts, sandbox, design, session; `app` holds the server object and shared helpers), `local_server` |
+| 0 | foundation | Configuration and identity | `core/`: `config`, `branding`, `architecture`, `code_version`, `scope` |
+| 1 | platform | Device drivers: observe, act, record | `devices/`: `device`, `appium_runtime`, `appium_device`, `ios_device`, `web_device`, `inventory` |
+| 2 | contracts | Pure policy and schema | `contracts/`: `execution_contract`, `setup_blocks`, `network_contract`, `temporal`, `validation`, `skill_import`, `evidence`, `safety`, `media_verification`, `log_bounds`, `actors`, `app_alias`, `a11y`, `app_failures`, `reply_size` |
+| 3 | intelligence | Model-backed judgment (Jev) | `judge/`: `model`, `checkpoints`, `starting_conditions`, `platform_comparison`, `block_picker`, `image_judge` |
+| 4 | runtime_services | Side services a run can start | `sandbox/`: `fixtures`, `routing`, `recording`, `variants`, `worker`, the mitmproxy `addon` and `recording_addon`; `services/`: `run_analysis`, `design_reference`, `design_checkpoints`, `uat_accounts`, `ticket_contracts` |
+| 5 | engine | Run orchestration | `engine/` (pipeline + nodes); `runner/`: `agent`, `execution_runtime`, `lifecycle`, `device_lease`, `capabilities`, `account_switch`; `driver/` (host-driven sessions: `session` core with `actions`, `checks` and `batch` mixins, `common` limits and errors, the session registry in `__init__`, and `web_actions` for web sessions) |
+| 6 | application | Jobs, sessions, dashboard sync | `jobs/`: `dashboard_client`, `dashboard_runtime`, `dashboard_jobs`, `batch`, `library_sessions`, `project_report` |
+| 7 | interfaces | Entry points | `__main__` (CLI), `mcp_server` (the `scout-mcp` entry point), `mcp_tools/` (the MCP tools, one module per group: devices, cases, blocks, runs, review, accounts, sandbox, design, session; `app` holds the server object and shared helpers), `local_server` |
 
-Known exception: `capabilities.diagnose()` reaches into the application layer to
+A layer is assigned to a top-level module or folder; every module in a folder shares its layer.
+
+Known exception: `runner/capabilities.diagnose()` reaches into the application layer to
 report dashboard and job health. It is listed in `ALLOWED_UPWARD` and should move
 to the application layer.
 

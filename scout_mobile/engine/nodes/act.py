@@ -2,9 +2,9 @@
 from __future__ import annotations
 import re
 import time
-from ...device import DeviceError, TargetCovered
-from ...model import ModelError, is_credential_field
-from ...safety import CREDENTIAL_MANAGER, PRIVATE_CODE_FIELD
+from ...devices.device import DeviceError, TargetCovered
+from ...judge.model import ModelError, is_credential_field
+from ...contracts.safety import CREDENTIAL_MANAGER, PRIVATE_CODE_FIELD
 from ..node import NEXT_STEP, Node, RunContext
 from .guards import ELEMENT_OPS, dismiss_credential_prompt
 
@@ -56,7 +56,7 @@ class FocusField(Node):
         if ctx.op not in {'TYPE_TEXT','SET_VALUE'} or agent.platform=='iOS' or same.focused:return None
         # Appium sets a field's text directly, which needs no focus. Tapping first can open tips or move the field
         # (Twomi's Refine bubble covers the description box), so only ADB, which types into the focused field, taps.
-        from ...appium_device import AppiumAndroidDevice
+        from ...devices.appium_device import AppiumAndroidDevice
         if isinstance(agent.device,AppiumAndroidDevice):return None
         agent.device.tap(same)
         focused_screen=agent.device.observe()

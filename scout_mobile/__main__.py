@@ -6,16 +6,16 @@ import json
 import os
 from contextlib import nullcontext
 from pathlib import Path
-from .agent import Agent,RunConfig
-from .config import ROOT,load_local_env,getenv,default_package
-from .devices import connected
-from .branding import PRODUCT_NAME
-from .execution_contract import decode_export
+from .runner.agent import Agent, RunConfig
+from .core.config import ROOT, load_local_env, getenv, default_package
+from .devices.inventory import connected
+from .core.branding import PRODUCT_NAME
+from .contracts.execution_contract import decode_export
 from contextlib import nullcontext
 
 def sandbox_routing(argv:list[str])->int:
     """`scout sandbox-routing up|down|status --serial S [--port 8898 ...]`: explicit device routing."""
-    from .sandbox_routing import RoutingError, down, status, up
+    from .sandbox.routing import RoutingError, down, status, up
     parser=argparse.ArgumentParser(prog='scout sandbox-routing',description='Route an Android device through the Scout sandbox proxy (adb reverse + global HTTP proxy), or undo it.')
     parser.add_argument('action',choices=['up','down','status'])
     parser.add_argument('--serial',required=True)

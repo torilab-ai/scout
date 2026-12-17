@@ -1,7 +1,7 @@
 import unittest
 
-from scout_mobile.device import Screen
-from scout_mobile.execution_runtime import ExecutionBlocked, locate
+from scout_mobile.devices.device import Screen
+from scout_mobile.runner.execution_runtime import ExecutionBlocked, locate
 
 BUTTON = ('<node class="android.widget.Button" clickable="true" text="" content-desc="" resource-id="{rid}" bounds="{b}">'
           '<node class="android.widget.TextView" clickable="false" text="Try again" content-desc="" resource-id="" bounds="{b}"/></node>')

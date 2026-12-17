@@ -4,9 +4,9 @@ from __future__ import annotations
 import json
 import re
 from typing import Any, Literal
-from ..app_alias import canonical
-from ..config import load_local_env
-from .. import setup_blocks
+from ..contracts.app_alias import canonical
+from ..core.config import load_local_env
+from ..contracts import setup_blocks
 from .app import _library_dashboard, _run_case, _run_directory, mcp
 from .cases import draft_typed_path
 
@@ -47,7 +47,7 @@ def list_setup_blocks(package: str | None = None, platform: Literal['Android', '
         package, platform = package or case.get('app_id'), platform or case.get('platform')
     reply: dict[str, Any] = {'blocks': setup_blocks.list_blocks(platform, package, query)}
     if case_id:
-        from ..block_picker import pick
+        from ..judge.block_picker import pick
         reply.update(pick(case, reply['blocks']))
     if package:
         notes = [setup_blocks.store() / plat / canonical(package) / 'NOTES.md' for plat in ([platform] if platform else ['Android', 'iOS'])]

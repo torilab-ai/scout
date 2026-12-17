@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from scout_mobile import account_switch, actors, app_alias, setup_blocks
+from scout_mobile.runner import account_switch
+from scout_mobile.contracts import actors, app_alias, setup_blocks
 from scout_mobile.mcp_server import list_setup_blocks
 
 from test_setup_blocks import PKG, step2_block, use

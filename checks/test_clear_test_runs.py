@@ -5,7 +5,7 @@ from unittest import mock
 from urllib.error import HTTPError
 
 from scout_mobile import mcp_server
-from scout_mobile.dashboard_client import DashboardClient
+from scout_mobile.jobs.dashboard_client import DashboardClient
 from checks.tool_patch import patch_tools
 
 WORKSPACE = '11111111-1111-4111-8111-111111111111'

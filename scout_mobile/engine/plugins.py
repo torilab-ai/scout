@@ -15,7 +15,7 @@ from __future__ import annotations
 from importlib import import_module
 from importlib.metadata import entry_points
 from typing import Callable
-from ..config import getenv
+from ..core.config import getenv
 from .nodes import DEFAULT_NODES
 from .nodes.decide import DECISION_AGENTS
 from .pipeline import Pipeline, PipelineError

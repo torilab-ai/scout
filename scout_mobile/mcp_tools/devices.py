@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from typing import Any, Literal
-from ..config import load_local_env, getenv
-from ..device import AndroidDevice
-from ..capabilities import capabilities, diagnose
-from .. import dashboard_runtime
+from ..core.config import load_local_env, getenv
+from ..devices.device import AndroidDevice
+from ..runner.capabilities import capabilities, diagnose
+from ..jobs import dashboard_runtime
 from .app import _read_run_json, _run_directory, _select_device, mcp
 
 
@@ -44,7 +44,7 @@ def get_runner_capabilities(platform: Literal['Android','iOS'] = 'Android', back
 @mcp.tool()
 def get_runner_pipeline(run_id: str | None = None, node: str | None = None) -> dict[str, Any]:
     """Inspect the run engine: layers and the node pipeline (with installed plugins), or with run_id the node graph and per-node outcomes/timings that run used. Optionally filter the trace to one node. Does not operate a device."""
-    from ..architecture import describe as describe_layers
+    from ..core.architecture import describe as describe_layers
     from ..engine import build_pipeline
     load_local_env()
     if run_id is None:
@@ -71,7 +71,7 @@ def diagnose_environment(serial: str | None = None, package: str | None = None, 
 @mcp.tool()
 def reconcile_device_cleanup(run_id: str, serial: str) -> dict[str, Any]:
     """Restore validated reversible settings recorded by a previous failed lifecycle cleanup on the explicitly selected idle device. Does not clear app data or rerun a test."""
-    from ..lifecycle import reconcile
+    from ..runner.lifecycle import reconcile
     load_local_env()
     return reconcile(run_id,serial)
 
@@ -79,6 +79,6 @@ def reconcile_device_cleanup(run_id: str, serial: str) -> dict[str, Any]:
 @mcp.tool()
 def list_ios_devices() -> dict[str, Any]:
     """List connected paired iPhones/iPads and already booted iOS simulators on this Mac."""
-    from ..ios_device import discover_ios
+    from ..devices.ios_device import discover_ios
     devices = discover_ios()
     return {"devices": devices, "count": len(devices)}

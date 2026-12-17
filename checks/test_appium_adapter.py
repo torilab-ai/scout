@@ -5,10 +5,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from scout_mobile.appium_device import AppiumAndroidDevice
-from scout_mobile.device import AndroidDevice
-from scout_mobile.device import DeviceError, Element, Screen, tap_point
-from scout_mobile.agent import Agent, RunConfig
+from scout_mobile.devices.appium_device import AppiumAndroidDevice
+from scout_mobile.devices.device import AndroidDevice
+from scout_mobile.devices.device import DeviceError, Element, Screen, tap_point
+from scout_mobile.runner.agent import Agent, RunConfig
 
 XML = '<hierarchy><android.widget.Button text="Continue" class="android.widget.Button" resource-id="app:id/continue" bounds="[10,20][110,70]" enabled="true" clickable="true"/></hierarchy>'
 
@@ -24,14 +24,14 @@ class AppiumAdapterTests(unittest.TestCase):
             self.assertEqual(fallback.backend, 'adb')
 
     def test_ready_appium_server_is_reused_without_starting_process(self):
-        from scout_mobile.appium_runtime import ensure_appium
-        with patch('scout_mobile.appium_runtime._ready', return_value=True), patch('scout_mobile.appium_runtime.subprocess.Popen') as start:
+        from scout_mobile.devices.appium_runtime import ensure_appium
+        with patch('scout_mobile.devices.appium_runtime._ready', return_value=True), patch('scout_mobile.devices.appium_runtime.subprocess.Popen') as start:
             ensure_appium('http://127.0.0.1:4723')
             start.assert_not_called()
 
     def test_unavailable_custom_endpoint_is_not_replaced(self):
-        from scout_mobile.appium_runtime import ensure_appium
-        with patch('scout_mobile.appium_runtime._ready', return_value=False), patch('scout_mobile.appium_runtime.subprocess.Popen') as start:
+        from scout_mobile.devices.appium_runtime import ensure_appium
+        with patch('scout_mobile.devices.appium_runtime._ready', return_value=False), patch('scout_mobile.devices.appium_runtime.subprocess.Popen') as start:
             with self.assertRaisesRegex(DeviceError, 'configured Appium server is unavailable'):
                 ensure_appium('http://127.0.0.1:4999')
             start.assert_not_called()
@@ -187,7 +187,7 @@ class AppiumAdapterTests(unittest.TestCase):
 
     def test_adb_background_presses_home_waits_and_relaunches(self):
         device = AndroidDevice('fake')
-        with patch.object(device, 'command') as command, patch.object(device, 'launch') as launch, patch('scout_mobile.device.time.sleep') as sleep:
+        with patch.object(device, 'command') as command, patch.object(device, 'launch') as launch, patch('scout_mobile.devices.device.time.sleep') as sleep:
             device.background_app('app', 2500)
         command.assert_called_once_with('shell', 'input', 'keyevent', '3')
         sleep.assert_called_once_with(2.5)
@@ -221,7 +221,7 @@ class AppiumAdapterTests(unittest.TestCase):
 
     def test_runner_closes_session_after_a_blocked_run(self):
         with tempfile.TemporaryDirectory() as directory:
-            with patch('scout_mobile.appium_device.AppiumAndroidDevice') as constructor:
+            with patch('scout_mobile.devices.appium_device.AppiumAndroidDevice') as constructor:
                 constructor.return_value.installed.return_value = False
                 agent = Agent(RunConfig('app', 'fake', {}, Path(directory), backend='appium'))
                 agent.capture_device_info = lambda: {'automation_backend': 'appium'}
@@ -246,7 +246,7 @@ class SettlingTargetTests(unittest.TestCase):
         target = Mock()
         target.rect = {'x': 10, 'y': 20, 'width': 100, 'height': 50}
         driver.find_elements.side_effect = [[], [target]]
-        with patch('scout_mobile.appium_device.time.sleep'):
+        with patch('scout_mobile.devices.appium_device.time.sleep'):
             device.tap(device.observe().elements[0])
         self.assertEqual(driver.find_elements.call_count, 2)
 
@@ -267,7 +267,7 @@ class SettlingTargetTests(unittest.TestCase):
             driver.page_source = after.replace('text=""', f'text="{value}"')
         target.send_keys.side_effect = send
         driver.page_source = after
-        with patch('scout_mobile.appium_device.time.sleep'):
+        with patch('scout_mobile.devices.appium_device.time.sleep'):
             device.type_text(field, 'Long silver hair')
         target.send_keys.assert_called_once_with('Long silver hair')
 
@@ -283,7 +283,7 @@ class SettlingTargetTests(unittest.TestCase):
         driver.find_elements.return_value = [target]
         target.send_keys.side_effect = lambda value: setattr(driver, 'page_source', '<hierarchy/>')
         target.get_attribute.return_value = 'Long silver hair'
-        with patch('scout_mobile.appium_device.time.sleep'):
+        with patch('scout_mobile.devices.appium_device.time.sleep'):
             device.type_text(field, 'Long silver hair')
         target.get_attribute.assert_called_with('text')
 
@@ -299,6 +299,6 @@ class SettlingTargetTests(unittest.TestCase):
         driver.find_elements.return_value = [target]
         typed = 'abcdefghijklmnopqrstuvwxyz' * 13
         target.send_keys.side_effect = lambda value: setattr(driver, 'page_source', before.replace('text=""', f'text="{value[:300]}"'))
-        with patch('scout_mobile.appium_device.time.sleep'):
+        with patch('scout_mobile.devices.appium_device.time.sleep'):
             device.type_text(field, typed)
         self.assertEqual((device.last_text_entry['kept_characters'], device.last_text_entry['typed_characters']), (300, len(typed)))

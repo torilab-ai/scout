@@ -32,7 +32,7 @@ class PlatformLocks(unittest.TestCase):
             local_server.run_lock('Windows')
 
     def test_sessions_on_two_platforms_start_side_by_side(self):
-        from scout_mobile import library_sessions as module
+        from scout_mobile.jobs import library_sessions as module
         from scout_mobile import local_server
         cases = {'Android': case('Android'), 'iOS': case('iOS')}
         started = []

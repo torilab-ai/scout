@@ -7,10 +7,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from scout_mobile.agent import Agent, RunConfig
-from scout_mobile.device import DeviceError
+from scout_mobile.runner.agent import Agent, RunConfig
+from scout_mobile.devices.device import DeviceError
 from scout_mobile.engine.nodes.setup import DeterministicExecution, handoff_notice
-from scout_mobile.execution_runtime import EndMismatch, ExecutionBlocked, ObservationIncomplete, PathNotReached, SelectorAmbiguous, SelectorMissing, stop_reason
+from scout_mobile.runner.execution_runtime import EndMismatch, ExecutionBlocked, ObservationIncomplete, PathNotReached, SelectorAmbiguous, SelectorMissing, stop_reason
 
 from test_root_cause_verdicts import PKG, FakeDevice, parse
 

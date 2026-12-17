@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import time
 from typing import Any
-from ..device import INPUT_LIMIT, TOUCH_MARGIN, DeviceError, Element, Screen, TargetCovered, clear_press_point, point_element, scroll_areas, text_rects
-from ..execution_runtime import ExecutionBlocked, check_text_entry
-from ..model import is_credential_field
-from ..safety import PRIVATE_CODE_FIELD
+from ..devices.device import INPUT_LIMIT, TOUCH_MARGIN, DeviceError, Element, Screen, TargetCovered, clear_press_point, point_element, scroll_areas, text_rects
+from ..runner.execution_runtime import ExecutionBlocked, check_text_entry
+from ..judge.model import is_credential_field
+from ..contracts.safety import PRIVATE_CODE_FIELD
 from .common import DriverError, FOCUS_SETTLE_SECONDS, LONG_PRESS_MS, LONG_PRESS_RANGE
 
 

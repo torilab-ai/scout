@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 import re
 import time
-from ...safety import GUARD_TEXT
-from ...starting_conditions import check_starting_conditions
+from ...contracts.safety import GUARD_TEXT
+from ...judge.starting_conditions import check_starting_conditions
 from ..node import Node, RunContext
 
 
@@ -44,7 +44,7 @@ class StartSandbox(Node):
     def run(self,ctx:RunContext):
         agent=ctx.agent
         if not agent.config.test_case.get('sandbox'):return None
-        from ...sandbox import Session
+        from ...sandbox.fixtures import Session
         try:
             fixture=agent.config.test_case['sandbox']
             if any(secret in json.dumps(fixture) for secret in agent.secrets):
@@ -156,7 +156,7 @@ class DeterministicExecution(Node):
         # A replay that stopped and handed off continues in the step loop, toward the case goal from this screen.
         if agent.protocol.replay['mode']=='handed_off':return None
         if agent.execution['finish']!='verify':return None
-        from ...media_verification import verify_metadata
+        from ...contracts.media_verification import verify_metadata
         media=verify_metadata(agent.output,agent.execution['media_assertions'])
         agent.protocol.results.extend(media);agent.protocol.save()
         matched=agent.verify_result(screen,len(agent.history))

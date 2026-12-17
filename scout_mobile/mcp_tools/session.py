@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 from mcp.server.fastmcp.utilities.types import Image
-from ..config import load_local_env, getenv
+from ..core.config import load_local_env, getenv
 from .app import _covered_cases, _library_dashboard, _select_device, mcp
 
 
@@ -42,7 +42,7 @@ Details: docs/mcp.md, "Driver mode"."""
     try:
         app_id = (package or '').strip()
         if platform == 'Web':
-            from ..web_device import host_of, start_url
+            from ..devices.web_device import host_of, start_url
             app_id = host_of(start_url(app_id))
         covers = _covered_cases(case_ids, platform, app_id) if case_ids else None
         workspace_id = _session_workspace(workspace_id, covers, project)
@@ -51,7 +51,7 @@ Details: docs/mcp.md, "Driver mode"."""
     reply = driver.start(platform, (package or '').strip(), device_serial, adb_path, title, allow_consent, launch, allowed_packages, project, ticket_key, account,
                          test_email, test_password, reply_detail, covers, allow_purchase, allow_delete_account, allow_transfer,
                          allow_store_checkout, guards or '', workspace_id)
-    from .. import code_version
+    from ..core import code_version
     if reply.get('ok') and code_version.stale():
         # A fix pulled or merged after this server started does not apply to this session; say so before any check.
         reply['data']['code_warning'] = ('This Scout MCP server was started before the Scout code changed (a pull or merge), so this '
@@ -70,7 +70,7 @@ def _session_workspace(given: str, covers: list[dict[str, Any]] | None, project:
     if found:return found.pop()
     if project and project not in {'General', 'Setup blocks'}:
         try:
-            from ..dashboard_client import _workspace_for
+            from ..jobs.dashboard_client import _workspace_for
             return _workspace_for(_library_dashboard(), project) or ''
         except Exception:
             return ''
@@ -298,7 +298,7 @@ def mobile_screenshot(session_id: str, view: bool = False, reason: str = '', ful
     except driver.DriverError as exc:
         raise ValueError(f'{exc.code}: {exc.message}') from None
     if not view:return {'screenshot': name, 'image_returned': False}
-    from ..reply_size import review_image
+    from ..contracts.reply_size import review_image
     data, image_format = review_image(data, full_size)
     return Image(data=data, format=image_format)
 

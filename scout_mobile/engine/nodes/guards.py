@@ -3,8 +3,7 @@ from __future__ import annotations
 import copy
 import re
 import time
-from ...safety import (spend_refusal, CREDENTIAL_MANAGER, DATE_OF_BIRTH_GATE, GUARD_TEXT, STORE_PACKAGE, SWIPE_INSTRUCTION, known_credential_prompt,
-                        money_refusal, store_payment_sheet, store_refusal, test_payment)
+from ...contracts.safety import spend_refusal, CREDENTIAL_MANAGER, DATE_OF_BIRTH_GATE, GUARD_TEXT, STORE_PACKAGE, SWIPE_INSTRUCTION, known_credential_prompt, money_refusal, store_payment_sheet, store_refusal, test_payment
 from ..node import NEXT_STEP, Node, RunContext
 
 ELEMENT_OPS=frozenset({'TAP','TYPE_TEXT','SET_VALUE'})

@@ -28,9 +28,9 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 
-from scout_mobile.appium_device import AppiumAndroidDevice
-from scout_mobile.config import ROOT
-from scout_mobile.device import AndroidDevice, DeviceError
+from scout_mobile.devices.appium_device import AppiumAndroidDevice
+from scout_mobile.core.config import ROOT
+from scout_mobile.devices.device import AndroidDevice, DeviceError
 
 BOUNDS = re.compile(r'\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]')
 

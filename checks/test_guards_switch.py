@@ -9,11 +9,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from scout_mobile import driver, mcp_server
-from scout_mobile.agent import Agent, RunConfig
-from scout_mobile.device import Element
+from scout_mobile.runner.agent import Agent, RunConfig
+from scout_mobile.devices.device import Element
 from scout_mobile.engine.nodes.guards import AppBoundary, ConsequentialControlGuard
-from scout_mobile.execution_runtime import Boundary, ExecutionBlocked, check_action, check_text_entry
-from scout_mobile.safety import store_refusal
+from scout_mobile.runner.execution_runtime import Boundary, ExecutionBlocked, check_action, check_text_entry
+from scout_mobile.contracts.safety import store_refusal
 
 import test_driver as td
 

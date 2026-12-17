@@ -15,15 +15,15 @@ import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
-from scout_mobile.agent import Agent,RunConfig
-from scout_mobile.appium_device import AppiumAndroidDevice
-from scout_mobile.device import AndroidDevice,DeviceError
-from scout_mobile.execution_contract import validate_execution,export_case
-from scout_mobile.execution_runtime import Protocol,ExecutionBlocked,ObservationIncomplete
-from scout_mobile.lifecycle import Lifecycle
-from scout_mobile.capabilities import negotiate_case
-from scout_mobile.media_verification import verify_metadata
-from scout_mobile.evidence import inventory,allowed
+from scout_mobile.runner.agent import Agent, RunConfig
+from scout_mobile.devices.appium_device import AppiumAndroidDevice
+from scout_mobile.devices.device import AndroidDevice, DeviceError
+from scout_mobile.contracts.execution_contract import validate_execution, export_case
+from scout_mobile.runner.execution_runtime import Protocol, ExecutionBlocked, ObservationIncomplete
+from scout_mobile.runner.lifecycle import Lifecycle
+from scout_mobile.runner.capabilities import negotiate_case
+from scout_mobile.contracts.media_verification import verify_metadata
+from scout_mobile.contracts.evidence import inventory, allowed
 from test_execution_capabilities import PKG,screen,temporal,purchase_spec
 
 
@@ -41,13 +41,13 @@ def tearDownModule():
 
 class HostIntegration(unittest.TestCase):
     def test_existing_capture_session_uses_capture_options_without_replay_validation(self):
-        from scout_mobile.sandbox import Session
+        from scout_mobile.sandbox.fixtures import Session
         with tempfile.TemporaryDirectory() as folder:
             session=Session({'project':'Synthetic','name':'Capture','hosts':['example.test']},Path(folder),recording=True)
             self.assertTrue(session.recording);self.assertNotIn('schema_version',session.scenario)
 
     def test_shared_fixture_python_normalization(self):
-        from scout_mobile.sandbox import validate
+        from scout_mobile.sandbox.fixtures import validate
         fixtures=json.loads((Path(__file__).parent/'fixtures/capability-contracts.json').read_text())
         for fixture in fixtures:
             with self.subTest(fixture=fixture['name']):
@@ -118,7 +118,7 @@ class HostIntegration(unittest.TestCase):
             before=screen(button='Continue');destination=screen('External synthetic','Continue');device=Mock();device.installed.return_value=True;device.wait_for_content.return_value=before;device.observe.side_effect=[before,before,destination];device.foreground.side_effect=[PKG,PKG,PKG,external];device.recording_error=''
             agent.device=device;agent.screenshot=agent.screenshot_deferred=Mock(return_value=None);agent.capture_device_info=Mock(return_value={});agent.capture_app_logs=Mock(return_value='')
             choice={'operation':'TAP','target':before.elements[0].index,'confidence':1,'model':'synthetic','latency_ms':0,'jev':{}}
-            with patch('scout_mobile.agent.choose',return_value=choice):result=agent.run()
+            with patch('scout_mobile.runner.agent.choose',return_value=choice):result=agent.run()
             self.assertEqual(result['status'],'Blocked');device.tap.assert_not_called()
 
     def test_typed_then_model_actions_keep_unique_trace_and_screenshot_indices(self):
@@ -128,7 +128,7 @@ class HostIntegration(unittest.TestCase):
             device=Mock();device.installed.return_value=True;device.wait_for_content.return_value=screen();device.observe.return_value=screen();device.foreground.return_value=PKG;device.recording_error=''
             agent.device=device;agent.screenshot=agent.screenshot_deferred=Mock(return_value=None);agent.capture_device_info=Mock(return_value={});agent.capture_app_logs=Mock(return_value='')
             choice={'operation':'DONE','target':None,'confidence':1,'model':'synthetic','latency_ms':0,'jev':{}}
-            with patch('scout_mobile.agent.choose',return_value=choice):result=agent.run()
+            with patch('scout_mobile.runner.agent.choose',return_value=choice):result=agent.run()
             indices=[s['step'] for s in result['steps']];self.assertEqual(indices,[0,1,2,3]);self.assertEqual(result['status'],'Passed')
 
     def test_direct_agent_reports_cleanup_failure_after_generator_finishes(self):
@@ -148,12 +148,12 @@ class HostIntegration(unittest.TestCase):
             self.assertEqual(result['verdict'],'not_observable');self.assertFalse(result['coverage_complete'])
 
     def test_post_deadline_forbidden_sample_does_not_invent_violation(self):
-        from scout_mobile.temporal import TemporalState
+        from scout_mobile.contracts.temporal import TemporalState
         state=TemporalState(temporal('never_during'),0);state.feed(990,1010,True,True)
         self.assertEqual(state.verdict,'not_observable')
 
     def test_missing_native_backend_and_new_network_peer_block_before_device_use(self):
-        from scout_mobile import dashboard_jobs
+        from scout_mobile.jobs import dashboard_jobs
         fixture={'schema_version':2,'http':[]}
         with self.assertRaises(ValueError):negotiate_case({'sandbox':fixture},None,{'contract_versions':[1],'features':[]})
         with patch.object(dashboard_jobs,'connected') as devices:
@@ -162,7 +162,7 @@ class HostIntegration(unittest.TestCase):
             devices.assert_not_called()
 
     def test_saved_session_preserves_case_grants_and_start_retry(self):
-        from scout_mobile import library_sessions as module
+        from scout_mobile.jobs import library_sessions as module
         case={'id':str(uuid.uuid4()),'revision':2,'title':'Synthetic','goal':'Observe','steps':'Observe','expected':'Visible','app_id':PKG,'platform':'Android','execution':purchase_spec()}
         workspace=str(uuid.uuid4());client=Mock();client.url='http://localhost:5173';client.request.return_value={'cases':[case]}
         packet={'request_id':str(uuid.uuid4()),'dashboard_url':client.url,'workspace_id':workspace,'cases':[{'id':case['id'],'revision':2}],'serial':'synthetic','conditions_confirmed':True,'client_capabilities':{'contract_versions':[1,2],'features':['purchase_entry','external_packages']},'authorizations':{case['id']:{'purchase_entries':['entry']}}}
@@ -173,7 +173,7 @@ class HostIntegration(unittest.TestCase):
             lock.release()
 
     def test_matrix_variant_capabilities_are_checked_even_when_base_is_legacy(self):
-        from scout_mobile import library_sessions as module
+        from scout_mobile.jobs import library_sessions as module
         case={'id':str(uuid.uuid4()),'revision':1,'title':'Synthetic','goal':'Observe','steps':'Observe','expected':'Visible','app_id':PKG,'platform':'Android'}
         variant={**case,'sandbox':{'schema_version':2,'http':[]}}
         client=Mock();client.url='http://localhost:5173';client.request.side_effect=[{'case':case},{'cases':[variant]}]
@@ -208,14 +208,14 @@ class HostIntegration(unittest.TestCase):
                 self.assertEqual(state,original)
 
     def test_frame_comparison_does_not_override_dimension_failure_or_missing_tool(self):
-        from scout_mobile.execution_contract import Media
+        from scout_mobile.contracts.execution_contract import Media
         with tempfile.TemporaryDirectory() as folder:
             output=Path(folder);(output/'synthetic.mp4').write_bytes(b'synthetic')
             rule=Media.model_validate({'id':'media','artifact':'synthetic.mp4','kind':'frame_change','width':100}).model_dump()
             probe=subprocess.CompletedProcess([],0,b'{"format":{"duration":"2"},"streams":[{"codec_type":"video","width":200,"height":100}]}',b'')
             frame1=subprocess.CompletedProcess([],0,b'\x00'*4096,b'');frame2=subprocess.CompletedProcess([],0,b'\xff'*4096,b'')
-            with patch('scout_mobile.media_verification.shutil.which',return_value='/synthetic/tool'),patch('scout_mobile.media_verification.subprocess.run',side_effect=[probe,frame1,frame2]):self.assertEqual(verify_metadata(output,[rule])[0]['verdict'],'violated')
-            with patch('scout_mobile.media_verification.shutil.which',side_effect=['/synthetic/tool',None]),patch('scout_mobile.media_verification.subprocess.run',return_value=probe):self.assertEqual(verify_metadata(output,[rule])[0]['verdict'],'not_observable')
+            with patch('scout_mobile.contracts.media_verification.shutil.which',return_value='/synthetic/tool'),patch('scout_mobile.contracts.media_verification.subprocess.run',side_effect=[probe,frame1,frame2]):self.assertEqual(verify_metadata(output,[rule])[0]['verdict'],'violated')
+            with patch('scout_mobile.contracts.media_verification.shutil.which',side_effect=['/synthetic/tool',None]),patch('scout_mobile.contracts.media_verification.subprocess.run',return_value=probe):self.assertEqual(verify_metadata(output,[rule])[0]['verdict'],'not_observable')
             (output/'result.json').write_text(json.dumps({'execution':{'definition':{'media_assertions':[rule]}}}));self.assertIn('synthetic.mp4',[f.name for f in inventory(output)])
             (output/'private.mp4').write_bytes(b'not declared');self.assertFalse(allowed(output,'private.mp4'))
 
@@ -225,7 +225,7 @@ class AddonIntegration(unittest.IsolatedAsyncioTestCase):
         fixture={'schema_version':2,'id':'synthetic','name':'Synthetic','project':'Synthetic','hosts':['example.test'],'http':[{'id':'a','host':'example.test','path':'/data','match':[{'source':'query','key':'buddy','value':'a'}],'correlation':{'source':'query','key':'session'},'responses':[{'body':'a0','delay_ms':10},{'body':'a1'}]},{'id':'b','host':'example.test','path':'/data','match':[{'source':'query','key':'buddy','value':'b'}],'responses':[{'body':'b0'}]}]}
         path=self.root/'scenario.json';path.write_text(json.dumps(fixture))
         with patch.dict(os.environ,{'SCOUT_SANDBOX_SCENARIO':str(path),'SCOUT_SANDBOX_OUTPUT':str(self.root)}):
-            self.module=importlib.import_module('scout_mobile.sandbox_addon');self.addon=self.module.SandboxAddon()
+            self.module=importlib.import_module('scout_mobile.sandbox.addon');self.addon=self.module.SandboxAddon()
     def flow(self,path):
         from mitmproxy.http import Request
         return SimpleNamespace(request=Request.make('GET','https://example.test'+path),metadata={},response=None,websocket=SimpleNamespace(timestamp_end=None))

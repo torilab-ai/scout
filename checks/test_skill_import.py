@@ -3,7 +3,7 @@ import unittest
 import unittest.mock
 from unittest.mock import patch
 
-from scout_mobile import skill_import as si
+from scout_mobile.contracts import skill_import as si
 from scout_mobile.mcp_server import _normalize_case_item, get_test_case_template, mcp
 
 HEADER = ','.join(si.COLUMNS)

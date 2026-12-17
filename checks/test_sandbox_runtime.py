@@ -4,9 +4,9 @@ import time
 import unittest
 from pathlib import Path
 
-from scout_mobile.config import ROOT
-from scout_mobile.dashboard_runtime import _foreign_bridge_root
-from scout_mobile.sandbox import wait_for_port_release
+from scout_mobile.core.config import ROOT
+from scout_mobile.jobs.dashboard_runtime import _foreign_bridge_root
+from scout_mobile.sandbox.fixtures import wait_for_port_release
 
 
 class BridgeIdentityTest(unittest.TestCase):

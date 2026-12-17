@@ -9,8 +9,8 @@ import statistics
 import time
 from pathlib import Path
 
-from scout_mobile.appium_device import AppiumAndroidDevice
-from scout_mobile.device import AndroidDevice
+from scout_mobile.devices.appium_device import AppiumAndroidDevice
+from scout_mobile.devices.device import AndroidDevice
 
 
 def main():

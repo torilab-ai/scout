@@ -1,7 +1,7 @@
 """Teardown stage: restore device state and release resources. Every node runs even if one fails."""
 from __future__ import annotations
 import json
-from ...device import DeviceError
+from ...devices.device import DeviceError
 from ..node import Node, RunContext
 
 

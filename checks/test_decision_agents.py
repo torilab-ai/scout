@@ -4,10 +4,10 @@ import os
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
-from scout_mobile.device import AndroidDevice, Element
+from scout_mobile.devices.device import AndroidDevice, Element
 from scout_mobile.engine import PipelineError, build_pipeline
 from scout_mobile.engine.nodes.decide import JevDecision, LLMDecision
-from scout_mobile.model import ModelError, choose_llm, decision_options
+from scout_mobile.judge.model import ModelError, choose_llm, decision_options
 
 NEXT=Element('1','button','Next','','Button','',(10,10,200,60),('TAP',),False)
 NAME=Element('2','textbox','Name','','EditText','',(10,70,200,120),('TYPE_TEXT',),False)
@@ -20,7 +20,7 @@ def reply(answer):
 
 class LLMDecisionTests(unittest.TestCase):
     def call(self,answer):
-        with patch.dict(os.environ,ENV),patch('scout_mobile.model.post_json',return_value=reply(answer)) as post:
+        with patch.dict(os.environ,ENV),patch('scout_mobile.judge.model.post_json',return_value=reply(answer)) as post:
             return choose_llm([NEXT,NAME],'Welcome · Next','Continue',[]),post
 
     def test_valid_choice_has_the_jev_decision_shape(self):
@@ -48,11 +48,11 @@ class LLMDecisionTests(unittest.TestCase):
                        {'operation':'TAP','target':'2','confidence':1},  # field, not a tap target
                        {'operation':'TAP','target':'1','confidence':3}):
             with self.subTest(answer=answer),self.assertRaises(ModelError):self.call(answer)
-        with patch.dict(os.environ,ENV),patch('scout_mobile.model.post_json',return_value={'choices':[{'message':{'content':'not json'}}]}):
+        with patch.dict(os.environ,ENV),patch('scout_mobile.judge.model.post_json',return_value={'choices':[{'message':{'content':'not json'}}]}):
             with self.assertRaises(ModelError):choose_llm([NEXT],'Next','Continue',[])
 
     def test_missing_key_fails_closed(self):
-        with patch.dict(os.environ,{'TEXT_MODEL_API_KEY':''}),patch('scout_mobile.model.getenv',side_effect=lambda name,default=None:'' if name=='TEXT_MODEL_API_KEY' else default):
+        with patch.dict(os.environ,{'TEXT_MODEL_API_KEY':''}),patch('scout_mobile.judge.model.getenv',side_effect=lambda name,default=None:'' if name=='TEXT_MODEL_API_KEY' else default):
             with self.assertRaises(ModelError):choose_llm([NEXT],'Next','Continue',[])
 
 
@@ -103,7 +103,7 @@ class ClearFieldTests(unittest.TestCase):
         device.command=lambda *args,**kwargs:calls.append(args)
         field=Element('1','textbox','Caption','','EditText',value,(0,0,9,9),('TYPE_TEXT',),True,False,focused)
         device.observe=lambda:SimpleNamespace(elements=[SimpleNamespace(role='textbox',value=typed.strip())])
-        with patch('scout_mobile.device.time.sleep'):
+        with patch('scout_mobile.devices.device.time.sleep'):
             device.type_text(field,typed)
         return calls
 

@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from scout_mobile.device import Screen
+from scout_mobile.devices.device import Screen
 from scout_mobile.engine.nodes.guards import LoadingWait, LOADING_WAIT_SECONDS, loading
 
 PKG = 'com.example.app'

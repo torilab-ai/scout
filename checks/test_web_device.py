@@ -2,8 +2,8 @@
 import unittest
 from unittest.mock import patch
 
-from scout_mobile import web_device
-from scout_mobile.web_device import WebDevice, host_of, same_site, start_url
+from scout_mobile.devices import web_device
+from scout_mobile.devices.web_device import WebDevice, host_of, same_site, start_url
 
 TREE = '''- heading "Sign in" [level=1, ref=e1]
 - paragraph
@@ -75,7 +75,7 @@ class WebActionGuardTests(unittest.TestCase):
 
     def session(self):
         from types import SimpleNamespace
-        from scout_mobile.web_actions import WebSessionMixin
+        from scout_mobile.driver.web_actions import WebSessionMixin
         session = WebSessionMixin()
         session.platform, session.package, session.allowed_packages, session.ended = 'Web', 'shop.example.com', ['sso.example.com'], None
         session.agent = SimpleNamespace(output=__import__('pathlib').Path('/tmp/run'), redact=lambda text: text, secrets=['hunter2'],
@@ -129,8 +129,8 @@ class WebDraftTests(unittest.TestCase):
     """Synthetic: a Web session's draft and change list, with no browser."""
 
     def test_text_box_draft_uses_role_and_label(self):
-        from scout_mobile.execution_contract import Execution
-        from scout_mobile.skill_import import draft_path
+        from scout_mobile.contracts.execution_contract import Execution
+        from scout_mobile.contracts.skill_import import draft_path
         trace = [{'step': 0, 'operation': 'OBSERVE', 'screen': {'text': 'Search'}},
                  {'step': 1, 'operation': 'TYPE_TEXT', 'label': 'Search', 'class_name': 'combobox', 'foreground': 'www.youtube.com',
                   'screen': {'text': 'Search · claude code'}}]

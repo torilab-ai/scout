@@ -2,8 +2,9 @@
 import unittest
 from unittest import mock
 
-from scout_mobile import code_version, dashboard_runtime as runtime
-from scout_mobile.config import ROOT
+from scout_mobile.core import code_version
+from scout_mobile.jobs import dashboard_runtime as runtime
+from scout_mobile.core.config import ROOT
 
 
 def health(**extra):

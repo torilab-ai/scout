@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from scout_mobile import actors, scope, setup_blocks
+from scout_mobile.contracts import actors, setup_blocks
+from scout_mobile.core import scope
 from scout_mobile.mcp_server import list_setup_blocks, save_setup_block
 
 PKG = 'com.example.app'

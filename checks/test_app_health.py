@@ -2,8 +2,9 @@
 import unittest
 from types import SimpleNamespace
 
-from scout_mobile import a11y, app_failures, driver
-from scout_mobile.device import Screen
+from scout_mobile.contracts import a11y, app_failures
+from scout_mobile import driver
+from scout_mobile.devices.device import Screen
 from scout_mobile.engine.nodes.health import AccessibilityAudit, AppFailureWatch
 
 import test_driver as td
@@ -148,7 +149,7 @@ def health_screen(xml, text='Home'):
 
 class HealthNodeTests(unittest.TestCase):
     def agent(self, device, platform='Android'):
-        from scout_mobile.agent import Agent
+        from scout_mobile.runner.agent import Agent
         agent = Agent.__new__(Agent)
         agent.platform, agent.device, agent.secrets = platform, device, ['tester@example.com']
         agent.config = SimpleNamespace(package=PACKAGE)

@@ -6,16 +6,16 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import xml.etree.ElementTree as ET
-from scout_mobile.agent import Agent,RunConfig
-from scout_mobile.device import AndroidDevice, DeviceError, Screen
-from scout_mobile.execution_contract import validate_execution,validate_authorizations,decode_export,export_case
-from scout_mobile.execution_runtime import Boundary,Protocol,locate,ExecutionBlocked
-from scout_mobile.temporal import TemporalState
-from scout_mobile.network_contract import matches,assert_structure
-from scout_mobile.sandbox import validate as sandbox_validate
-from scout_mobile.capabilities import negotiate
-from scout_mobile.lifecycle import Lifecycle
-from scout_mobile.media_verification import verify_metadata
+from scout_mobile.runner.agent import Agent, RunConfig
+from scout_mobile.devices.device import AndroidDevice, DeviceError, Screen
+from scout_mobile.contracts.execution_contract import validate_execution, validate_authorizations, decode_export, export_case
+from scout_mobile.runner.execution_runtime import Boundary, Protocol, locate, ExecutionBlocked
+from scout_mobile.contracts.temporal import TemporalState
+from scout_mobile.contracts.network_contract import matches, assert_structure
+from scout_mobile.sandbox.fixtures import validate as sandbox_validate
+from scout_mobile.runner.capabilities import negotiate
+from scout_mobile.runner.lifecycle import Lifecycle
+from scout_mobile.contracts.media_verification import verify_metadata
 
 
 # These tests check what the guards refuse; guards are off by default, so turn them on here.
@@ -188,6 +188,6 @@ class CleanupAndMediaTests(unittest.TestCase):
             rule=validate_execution({'required_capabilities':['media_metadata'],'media_assertions':[{'id':'video','artifact':'export.mp4'}]})['media_assertions'][0]
             self.assertEqual(verify_metadata(Path(folder),[rule])[0]['verdict'],'not_observable')
             (Path(folder)/'export.mp4').write_bytes(b'synthetic')
-            with patch('scout_mobile.media_verification.shutil.which',return_value=None):self.assertEqual(verify_metadata(Path(folder),[rule])[0]['verdict'],'not_observable')
+            with patch('scout_mobile.contracts.media_verification.shutil.which',return_value=None):self.assertEqual(verify_metadata(Path(folder),[rule])[0]['verdict'],'not_observable')
 
 if __name__=='__main__':unittest.main()

@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from scout_mobile import dashboard_client, driver, mcp_server
+from scout_mobile.jobs import dashboard_client
+from scout_mobile import driver, mcp_server
 from checks.tool_patch import patch_tools
 from scout_mobile.mcp_tools import app as mcp_tools_app
 
@@ -221,7 +222,7 @@ class SyncLocalRunTest(unittest.TestCase):
         self.assertEqual(client.request.call_args.args[1]['body'], '[Assistant analysis]\nNot run: needs a live event. Nobody was on air.')
 
     def test_suite_explains_skipped_cases_that_never_ran(self):
-        from scout_mobile.library_sessions import SESSIONS
+        from scout_mobile.jobs.library_sessions import SESSIONS
         client = mock.Mock()
         client.library.side_effect = [{'items': []}, {'items': [{'id': 'r'}]}]
         session = {'kind': 'regression', 'status': 'completed', 'stop_reason': 'starting_conditions_blocked', 'workspace_id': WORKSPACE,

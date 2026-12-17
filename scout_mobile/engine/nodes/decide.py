@@ -8,7 +8,7 @@ agent as long as the replacement sets ``decision``, ``op``, ``selected``, ``publ
 from __future__ import annotations
 import json
 import time
-from ... import model
+from ...judge import model
 from ..node import NEXT_STEP, Node, RunContext
 
 

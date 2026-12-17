@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scout_mobile import design_checkpoints, design_reference
-from scout_mobile.checkpoints import validate_checkpoints
+from scout_mobile.services import design_checkpoints, design_reference
+from scout_mobile.judge.checkpoints import validate_checkpoints
 
 FIXTURE = Path(__file__).resolve().parent / 'fixtures' / 'synthetic-settings.dc.html'
 CHROME = Path(design_reference.DEFAULT_CHROME).is_file()
