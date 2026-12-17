@@ -120,7 +120,7 @@ Known limits today: cases that use the photo picker, need two accounts in one ca
 3. **Walk each distinct screen once** in driver mode (`mobile_session_start`). Record the exact text, how long screens take to load, and anything below the fold. The cost grows with the number of screens, not the number of cases.
 4. **Save the shared part as a setup block** (`save_setup_block`; available once the setup-blocks change is merged), for example "open the create flow at Step 2 with style X". Then record each case's own steps as a typed path. Later tickets in the same flow reuse the blocks.
 5. **Turn vague checks into exact text checks** wherever the screen shows the text.
-6. **Run the batch** (see [Running a batch](../AGENTS.md#running-a-batch)).
+6. **Run the batch** (see [Unattended batches](agents/unattended-runs.md#unattended-batches)).
 
 ## What can still interrupt a batch later
 
