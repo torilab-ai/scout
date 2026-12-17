@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from scout_mobile import design_reference
 from scout_mobile.evidence import allowed
+from checks.tool_patch import patch_tools
 
 PNG = bytes.fromhex('89504e470d0a1a0a0000000d4948445200000001000000010806000000'
                     '1f15c4890000000d49444154789c6360000002000154a24f5f0000000049454e44ae426082')
@@ -77,7 +78,7 @@ class DesignComparisonTests(unittest.TestCase):
         (root / 'runner-output' / 'r1').mkdir(parents=True)
         self.addCleanup(shutil.rmtree, root)
         (root / 'runner-output' / 'r1' / '004.png').write_bytes(PNG)
-        with patch.object(mcp_server, 'ROOT', root):
+        with patch_tools('ROOT', root):
             reply = mcp_server.prepare_design_comparison('r1', '004.png', str(self.design))
         packet = json.loads(reply[0])
         self.assertEqual(packet['run_id'], 'r1')
@@ -92,7 +93,7 @@ class DesignComparisonTests(unittest.TestCase):
         (root / 'runner-output' / 'r2').mkdir(parents=True)
         self.addCleanup(shutil.rmtree, root)
         (root / 'runner-output' / 'r2' / '004.png').write_bytes(PNG)
-        with patch.object(mcp_server, 'ROOT', root):
+        with patch_tools('ROOT', root):
             content = asyncio.run(mcp_server.mcp.call_tool('prepare_design_comparison', {'run_id': 'r2', 'screenshot': '004.png', 'design': str(self.design)}))
         blocks = content[0] if isinstance(content, tuple) else content
         self.assertEqual([block.type for block in blocks], ['text', 'image', 'image'])

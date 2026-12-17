@@ -6,6 +6,7 @@ from urllib.error import HTTPError
 
 from scout_mobile import mcp_server
 from scout_mobile.dashboard_client import DashboardClient
+from checks.tool_patch import patch_tools
 
 WORKSPACE = '11111111-1111-4111-8111-111111111111'
 CASE = '22222222-2222-4222-8222-222222222222'
@@ -59,7 +60,7 @@ class DeleteTestCaseToolTest(unittest.TestCase):
     def test_tool_delegates_to_dashboard_client(self):
         client = mock.Mock()
         client.delete_test_case.return_value = {'deleted': True, 'id': CASE}
-        with mock.patch.object(mcp_server, '_library_dashboard', return_value=client):
+        with patch_tools('_library_dashboard', return_value=client):
             self.assertEqual(mcp_server.delete_test_case(WORKSPACE, CASE, 4), {'deleted': True, 'id': CASE})
         client.delete_test_case.assert_called_once_with(WORKSPACE, CASE, 4)
 

@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 
 from scout_mobile import account_switch, batch, library_sessions, mcp_server
 from scout_mobile.account_switch import SwitchFailed, Switcher
+from checks.tool_patch import patch_tools
 
 PACKAGE = 'com.torilab.twomi.uat'
 TABS = ['Home', 'Buddies', 'Create', 'Inbox']
@@ -336,8 +337,8 @@ class ToolTest(unittest.TestCase):
                  'counts': {}, 'database': '', 'fixes': [], 'ticket_warnings': [], 'logins_missing': [], 'auto_picked': []}, {i: {'id': i, 'title': i, 'revision': 3, 'preconditions': 'Spends 2 tickets.' if i == 'c' else ''} for i in 'abcde'})
 
     def call(self, **options):
-        with patch.object(mcp_server, '_check_suite', return_value=self.report()), patch.object(mcp_server, '_library_dashboard', return_value=Mock(url='u')), \
-                patch.object(mcp_server, '_bridge_request', return_value={'session_id': 's'}) as bridge, \
+        with patch_tools('_check_suite', return_value=self.report()), patch_tools('_library_dashboard', return_value=Mock(url='u')), \
+                patch_tools('_bridge_request', return_value={'session_id': 's'}) as bridge, \
                 patch.object(batch, 'phone_readiness', return_value=[]):
             return mcp_server.run_suite_by_actor('w', 'P', 'S', 'phone', **options), bridge
 
@@ -361,8 +362,8 @@ class ToolTest(unittest.TestCase):
         return ({**report, 'ticket_balances': balances, 'database': database}, saved)
 
     def start(self, balances, database=''):
-        with patch.object(mcp_server, '_check_suite', return_value=self.balanced(balances, database)), patch.object(mcp_server, '_library_dashboard', return_value=Mock(url='u')), \
-                patch.object(mcp_server, '_bridge_request', return_value={'session_id': 's'}) as bridge, \
+        with patch_tools('_check_suite', return_value=self.balanced(balances, database)), patch_tools('_library_dashboard', return_value=Mock(url='u')), \
+                patch_tools('_bridge_request', return_value={'session_id': 's'}) as bridge, \
                 patch.object(batch, 'phone_readiness', return_value=[]):
             return mcp_server.run_suite_by_actor('w', 'P', 'S', 'phone', dry_run=False, conditions_confirmed=True), bridge
 

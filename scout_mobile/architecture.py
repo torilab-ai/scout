@@ -21,7 +21,7 @@ LAYERS:tuple[tuple[str,str,tuple[str,...]],...]=(
     ('application','Job and session management, dashboard sync.',
      ('dashboard_client','dashboard_runtime','dashboard_jobs','batch','library_sessions','project_report')),
     ('interfaces','Entry points: CLI, MCP server, local device bridge.',
-     ('__main__','__init__','mcp_server','local_server')),
+     ('__main__','__init__','mcp_server','mcp_tools','local_server')),
 )
 
 # Known upward imports, kept explicit so they cannot grow silently.

@@ -5,6 +5,7 @@ import unittest
 import uuid
 from pathlib import Path
 from unittest.mock import Mock, patch
+from checks.tool_patch import patch_tools
 
 PKG = 'com.example.synthetic'
 
@@ -72,8 +73,7 @@ class BothPlatformsTool(unittest.TestCase):
         self.cases = {'Android': [case('Android', 'A1'), case('Android', 'A2')], 'iOS': [case('iOS', 'I1')]}
         self.client = Mock(); self.client.url = 'http://localhost:5173'
         self.client.library.side_effect = lambda **query: {'items': self.cases[query['platform']], 'next_cursor': None}
-        patcher = patch.object(mcp_server, '_library_dashboard', return_value=self.client)
-        patcher.start(); self.addCleanup(patcher.stop)
+        self.enterContext(patch_tools('_library_dashboard', return_value=self.client))
 
     def run_tool(self, **extra):
         return self.mcp.run_test_suite_on_both_platforms('ws', 'P', 'S', 'emulator-5554', 'IOS-UDID',
@@ -86,7 +86,7 @@ class BothPlatformsTool(unittest.TestCase):
             return {'session_id': 'session-' + uuid.UUID(request_id).hex}
         request_id = str(uuid.uuid4())
         android_grant = {'purchase_entries': ['entry']}
-        with patch.object(self.mcp, '_start_library_session', side_effect=start):
+        with patch_tools('_start_library_session', side_effect=start):
             result = self.run_tool(request_id=request_id, authorizations={self.cases['Android'][0]['id']: android_grant})
         (android, android_id), (ios, ios_id) = calls
         self.assertEqual(android['serial'], 'emulator-5554'); self.assertEqual(ios['serial'], 'IOS-UDID')
@@ -105,8 +105,8 @@ class BothPlatformsTool(unittest.TestCase):
             if packet['serial'] == 'IOS-UDID':
                 raise ValueError('Choose an authorized connected device for this platform.')
             return {'session_id': 'session-android'}
-        with patch.object(self.mcp, '_start_library_session', side_effect=start), \
-                patch.object(self.mcp, 'stop_run', return_value={'accepted': True}) as stop:
+        with patch_tools('_start_library_session', side_effect=start), \
+                patch_tools('stop_run', return_value={'accepted': True}) as stop:
             with self.assertRaisesRegex(ValueError, 'iOS did not start.*Android session was asked to stop'):
                 self.run_tool()
         stop.assert_called_once_with('session-android')
@@ -114,7 +114,7 @@ class BothPlatformsTool(unittest.TestCase):
     def test_refuses_one_device_for_both_and_unknown_grants_and_empty_platform(self):
         with self.assertRaisesRegex(ValueError, 'two different devices'):
             self.mcp.run_test_suite_on_both_platforms('ws', 'P', 'S', 'same', 'same', conditions_confirmed=True)
-        with patch.object(self.mcp, '_start_library_session') as start:
+        with patch_tools('_start_library_session') as start:
             with self.assertRaisesRegex(ValueError, 'unselected case'):
                 self.run_tool(authorizations={'not-a-case': {}})
             self.cases['iOS'] = []
