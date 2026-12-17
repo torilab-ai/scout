@@ -749,6 +749,23 @@ class DriverTests(unittest.TestCase):
         self.assertEqual((overruled['verdict'], overruled['judged_by']), ('violated', 'assistant'))
         self.assertEqual(self.covered(session)[0]['covered_cases'][0]['status'], 'Failed')
 
+    def test_jev_answer_is_reported_in_batches_reviews_and_results(self):
+        reply, _ = self.start(screen(button('Save'), text='Almost there'), covers=[self.cover(self.point('ai', 'The story card shows', 'classification'))])
+        session = reply['data']['session_id']
+        with self.jev_says(0.91):
+            done = driver.call(session, 'batch', 'batch', [{'op': 'check', 'check_id': 'ai', 'case_id': self.CASE}])['data']
+        step = done['results'][0]
+        self.assertEqual((step['verdict'], step['judged_by'], step['jev']['noul']), ('satisfied', 'jev', 0.91))
+        self.assertTrue(step['screenshot'])
+        # Unsure: the reply still says what Jev answered, and the assistant's review keeps it.
+        with self.jev_says(0.5):
+            kept = driver.call(session, 'check', 'check', 'ai', '', case_id=self.CASE)['data']
+        self.assertEqual((kept['verdict'], kept['jev']['noul']), ('needs_review', 0.5))
+        driver.note_image_viewed(kept['run_id'], kept['screenshot'])
+        driver.call(session, 'review_check', 'review_check', self.CASE, 'ai', 'satisfied', 'The story card shows the written story.')
+        result = self.covered(session)[1]['covered_cases'][0]['checkpoint_results'][0]
+        self.assertEqual((result['judged_by'], result['jev']['noul']), ('assistant', 0.5))
+
     def test_covered_case_without_checks_gets_no_result(self):
         reply, _ = self.start(screen(button('Save')), covers=[self.cover(self.point('a', 'Highlight'))])
         ended, saved = self.covered(reply['data']['session_id'])

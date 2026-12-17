@@ -256,6 +256,15 @@ class ItemsTest(unittest.TestCase):
         self.assertEqual(si.batches([]), [])
 
 
+
+class DraftBlockTests(unittest.TestCase):
+    def test_a_block_replayed_again_by_the_next_blocks_chain_is_drafted_once(self):
+        record = lambda name: {'action_id': name, 'package': 'com.example', 'block': name, 'params': {}}
+        trace = [{'step': 1, 'operation': 'BLOCK', 'label': 'open_inbox', 'status': 'Passed', 'blocks': [record('open_inbox')]},
+                 {'step': 2, 'operation': 'BLOCK', 'label': 'open_chat', 'status': 'Passed', 'blocks': [record('open_inbox'), record('open_chat')]}]
+        actions = si.draft_path(trace, 'com.example', [])['execution']['actions']
+        self.assertEqual([a['block'] for a in actions], ['open_inbox', 'open_chat'])
+
 if __name__ == '__main__':
     unittest.main()
 

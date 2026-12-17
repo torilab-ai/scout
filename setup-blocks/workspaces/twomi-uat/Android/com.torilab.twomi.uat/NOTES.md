@@ -61,14 +61,20 @@ from the app.
   status 2, 2026-12-10). Cases that need the heart need an own avatar without the pack and with one outfit; other
   usernames under the same login (account163625, account890473 ...) have none, and `check_before_run` now flags this.
   account163625's own avatar is "Mio" (second "Mio" in the switcher after scrolling; Inbox has three "Mio" rows, so a
-  saved TAP on "Mio" is ambiguous). Its chat shows "Emotions, NEW"; the badge goes after the first tap. The pack
-  screen reads "Unlocks for Mio only" and closes with `Close`. TC-6119-14/15 passed there on 2026-12-16.
+  saved TAP on "Mio" is ambiguous). The switcher lists it with no password prompt. After switching, the FIRST "Mio"
+  row in Inbox is the own avatar's chat (the one with the Emotions button). The button is a smiley labelled
+  `Emotions` (not a heart); "Emotions, NEW" until the first tap. The pack screen reads "Unlocks for Mio only" and
+  closes with `Close`. TC-6119-14/15 passed there on 2026-12-16 and 2026-12-17.
 - Sending: type with keep_keyboard=true, tap `Send` (shown only while the keyboard is open), then Back to close it.
   The reply arrives in about 10 s.
 - After a cold start or a language change the chat opens muted (the Home feed's "Sound off"), so it starts On. Unmute
-  at the start of a case.
+  at the start of a case, and again after switching the language back to English (it mutes again).
+- `mobile_block` replays a block's whole `after` chain: run `open_chat` alone (it runs `open_inbox` first), or pass
+  resume=true, rather than `open_inbox` then `open_chat`, which opens Inbox twice.
 - In Japanese the pill reads 「メッセージ表示: オフ/オン」 but its accessibility label stays the English "Show messages"
   (every other control is translated). Language: Account > More options > User Settings > Language (`open_settings_language`).
+  Start that block from a screen with the bottom tabs: from a chat it stops at REQUIRE "Account page did not open"
+  (tap Back first). In Japanese the first tap on その他のオプション (More options) may do nothing; tap it again.
 - Offline (Wi-Fi and data off), a sent message shows with no failed mark, the typing dots stay, the toast says
   "Oops! You are offline…", and Show messages does not turn On (TC-6119-20 failed on this; confirm with PO whether
   offline counts as a failed send).

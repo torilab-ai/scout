@@ -1042,11 +1042,12 @@ class DriverSession(WebSessionMixin):
         case['verdicts'][checkpoint['id']] = {**checkpoint, 'verdict': verdict, 'confidence': 0.0, 'reason': reason,
                                               'evidence_steps': [entry['step']], 'observed': text[:2000], 'attempts': attempts,
                                               'screenshot': entry['screenshot']}
-        judged_by = None
+        judged_by = jev_answer = None
         if verdict == 'needs_review':
             self.reviewable[(case_id, checkpoint['id'])] = entry
             jev = self._jev_image_pass(case, checkpoint, entry)
-            case['verdicts'][checkpoint['id']]['jev'] = {key: jev[key] for key in ('noul', 'model', 'note')}
+            jev_answer = {key: jev[key] for key in ('noul', 'model', 'note')}
+            case['verdicts'][checkpoint['id']]['jev'] = jev_answer
             if jev['pass']:
                 verdict, judged_by = 'satisfied', 'jev'
                 reason = f"Jev judged the step {entry['step']} screenshot ({entry['screenshot']}) shows the expected result ({jev['noul']}; {jev['model']})."
@@ -1064,6 +1065,7 @@ class DriverSession(WebSessionMixin):
                          if verdict == 'needs_review' else 'Reach the screen the expectation is about, then check again.'),
                 'snapshot': self._reply_snapshot(self.last_snapshot, self._take(screen, foreground))}
         if judged_by:reply['judged_by'] = judged_by
+        if jev_answer:reply['jev'] = jev_answer  # what Jev said, pass or not
         return reply
 
     def _jev_image_pass(self, case: dict[str, Any], checkpoint: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
@@ -1127,6 +1129,7 @@ class DriverSession(WebSessionMixin):
                   'reason': 'Assistant review of the step ' + str(entry['step']) + ' screenshot (' + entry['screenshot'] + '): ' + self.agent.redact(reason)[:600],
                   'evidence_steps': [entry['step']], 'observed': case['verdicts'][check_id].get('observed', ''),
                   'attempts': case['verdicts'][check_id].get('attempts', 1), 'screenshot': entry['screenshot'], 'judged_by': 'assistant'}
+        if case['verdicts'][check_id].get('jev'):record['jev'] = case['verdicts'][check_id]['jev']  # keep what Jev said beside the review
         case['verdicts'][check_id] = record
         self.agent.history.append({'step': len(self.agent.history), 'driver': True, 'operation': 'REVIEW', 'check_id': check_id, 'case_id': case_id,
                                    'verdict': verdict, 'judged_by': 'assistant', 'evidence_step': entry['step'], 'screenshot': None,
@@ -1436,6 +1439,9 @@ class DriverSession(WebSessionMixin):
             self._step_wait = None
             for key in ('step', 'page_changed', 'verdict', 'id', 'matches', 'status', 'replayed', 'resumed_after'):
                 if key in reply:summary[key] = reply[key]
+            if op == 'check':
+                # A described checkpoint: who judged it, what Jev said, and the image to open for a review.
+                summary.update({key: reply[key] for key in ('judged_by', 'jev', 'screenshot', 'run_id') if key in reply and reply.get('expected') is not None})
             if op == 'read' and self.last_snapshot is not None:
                 # The text of a screen the batch passes through, so the host can judge it afterwards without stopping there.
                 text = self.agent.redact(self.last_snapshot.screen.text)
