@@ -56,7 +56,8 @@
             "resource_id": "",
             "text": "Synthetic message",
             "class_name": "",
-            "text_starts_with": ""
+            "text_starts_with": "",
+            "nth": 0
           },
           "destination": null,
           "entry_id": "",

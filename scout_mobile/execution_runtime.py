@@ -63,18 +63,24 @@ def locate(screen, selector, tap=False, gesture=False):
                     if parent_rect:matches.append(element(parent,label,parent_rect,True))
         for child in node:visit(child,visible,node if actionable and visible else clickable_parent)
     visit(root)
-    unique={(m.bounds,m.resource_id):m for m in matches}
-    if len(unique)>1:raise SelectorAmbiguous(f'Selector matches {len(unique)} controls; no action dispatched.')
+    return pick({(m.bounds,m.resource_id):m for m in matches},selector)
+
+
+def pick(unique,selector):
+    """The one match, or with `nth` the Nth in reading order (top, then left); never a guess."""
+    nth=int(selector.get('nth') or 0)
     if not unique:raise SelectorMissing('Selector is missing or disabled; no action dispatched.')
+    if nth:
+        ordered=sorted(unique.values(),key=lambda m:(m.bounds[1],m.bounds[0]))
+        if len(ordered)<nth:raise SelectorMissing(f'Selector asks for match {nth} but only {len(ordered)} are on screen; no action dispatched.')
+        return ordered[nth-1]
+    if len(unique)>1:raise SelectorAmbiguous(f'Selector matches {len(unique)} controls; no action dispatched.')
     return next(iter(unique.values()))
 
 
 def locate_observed(screen,selector,tap=False):
     """iOS: match the parsed controls (identifier as resource ID, label as text); exactly one, or nothing is sent."""
-    matches={(e.bounds,e.resource_id):e for e in screen.elements if selector_matches(e,selector) and (not tap or 'TAP' in e.operations)}
-    if len(matches)>1:raise SelectorAmbiguous(f'Selector matches {len(matches)} controls; no action dispatched.')
-    if not matches:raise SelectorMissing('Selector is missing or disabled; no action dispatched.')
-    return next(iter(matches.values()))
+    return pick({(e.bounds,e.resource_id):e for e in screen.elements if selector_matches(e,selector) and (not tap or 'TAP' in e.operations)},selector)
 
 
 def locate_press(screen,selector,platform='Android'):

@@ -24,6 +24,15 @@ class SelectorGroundingTest(unittest.TestCase):
         with self.assertRaises(ExecutionBlocked):
             locate(s, {'text': 'Try again'}, tap=True)
 
+    def test_nth_picks_one_of_identical_rows_top_to_bottom(self):
+        rows = [BUTTON.format(rid='', b=f'[0,{top}][1080,{top + 100}]') for top in (900, 300, 600)]
+        self.assertEqual(locate(screen(*rows), {'text': 'Try again', 'nth': 1}, tap=True).bounds, (0, 300, 1080, 400))
+        self.assertEqual(locate(screen(*rows), {'text': 'Try again', 'nth': 3}, tap=True).bounds, (0, 900, 1080, 1000))
+        with self.assertRaises(ExecutionBlocked):
+            locate(screen(*rows), {'text': 'Try again', 'nth': 4}, tap=True)
+        with self.assertRaises(ExecutionBlocked):
+            locate(screen(*rows), {'text': 'Try again'}, tap=True)
+
     def test_text_without_clickable_container_is_not_tappable(self):
         s = screen('<node class="android.widget.TextView" clickable="false" text="Try again" content-desc="" resource-id="" bounds="[0,0][100,50]"/>')
         with self.assertRaises(ExecutionBlocked):

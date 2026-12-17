@@ -2447,9 +2447,15 @@ def mobile_session_start(package: str, platform: Literal['Android', 'iOS', 'Web'
         workspace_id = _session_workspace(workspace_id, covers, project)
     except ValueError as exc:
         return driver.DriverError('INVALID_ARGS', str(exc)[:500], 'Read the cases with get_test_case, or start without case_ids.', retry='never').envelope('session_start')
-    return driver.start(platform, (package or '').strip(), device_serial, adb_path, title, allow_consent, launch, allowed_packages, project, ticket_key, account,
-                        test_email, test_password, reply_detail, covers, allow_purchase, allow_delete_account, allow_transfer,
-                        allow_store_checkout, guards or '', workspace_id)
+    reply = driver.start(platform, (package or '').strip(), device_serial, adb_path, title, allow_consent, launch, allowed_packages, project, ticket_key, account,
+                         test_email, test_password, reply_detail, covers, allow_purchase, allow_delete_account, allow_transfer,
+                         allow_store_checkout, guards or '', workspace_id)
+    from . import code_version
+    if reply.get('ok') and code_version.stale():
+        # A fix pulled or merged after this server started does not apply to this session; say so before any check.
+        reply['data']['code_warning'] = ('This Scout MCP server was started before the Scout code changed (a pull or merge), so this '
+                                         'session runs the old code. End it, reload the Scout MCP server, and start again.')
+    return reply
 
 
 def _session_workspace(given: str, covers: list[dict[str, Any]] | None, project: str) -> str:

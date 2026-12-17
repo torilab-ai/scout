@@ -457,6 +457,10 @@ def draft_path(trace: list[dict[str, Any]], package: str, texts: list[str] | Non
                 unsupported.append(f'Step {step}: {operation} has no label or resource ID.')
                 before = screen or before
                 continue
+            if int(entry.get('twins') or 1) > 1 and entry.get('nth'):
+                action['selector']['nth'] = int(entry['nth'])
+                review.append(f"Step {step}: picks match {entry['nth']} of {entry['twins']} identical {label!r} controls, counted top to bottom; "
+                              'check the screen lists them in a stable order.')
             action['appear_ms'] = 8000
             if operation == 'LONG_PRESS':
                 action['hold_ms'] = int(entry.get('hold_ms') or 800)

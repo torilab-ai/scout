@@ -185,6 +185,9 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(fake.calls[-1][1].bounds, (0, 100, 100, 150))
         refused = driver.call(reply['data']['session_id'], 'tap', 'tap', refs[0])  # The screen changed since refs were taken.
         self.assertEqual(refused['error']['code'], 'AMBIGUOUS_TARGET')
+        # The draft names which of the two was tapped, so the saved path replays the same one.
+        selector = driver.end(reply['data']['session_id'])['data']['typed_path']['execution']['actions'][0]['selector']
+        self.assertEqual(selector, {'resource_id': 'app:id/add', 'nth': 2})
 
     def test_locked_guards_refuse_consequential_and_consent_controls(self):
         reply, fake = self.start(screen(button('Buy now'), button('I agree'), text='Terms of Service · Buy now · I agree'), allow_purchase=False)

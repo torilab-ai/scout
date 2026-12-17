@@ -258,6 +258,12 @@ class ItemsTest(unittest.TestCase):
 
 
 class DraftBlockTests(unittest.TestCase):
+    def test_a_tap_on_one_of_identical_rows_is_drafted_with_its_position(self):
+        trace = [{'step': 1, 'operation': 'TAP', 'label': 'Mio', 'twins': 3, 'nth': 1, 'resource_id': '', 'foreground': 'com.example'}]
+        draft = si.draft_path(trace, 'com.example', [])
+        self.assertEqual(draft['execution']['actions'][0]['selector'], {'text': 'Mio', 'nth': 1})
+        self.assertTrue(any('match 1 of 3' in note for note in draft['review']))
+
     def test_a_block_replayed_again_by_the_next_blocks_chain_is_drafted_once(self):
         record = lambda name: {'action_id': name, 'package': 'com.example', 'block': name, 'params': {}}
         trace = [{'step': 1, 'operation': 'BLOCK', 'label': 'open_inbox', 'status': 'Passed', 'blocks': [record('open_inbox')]},

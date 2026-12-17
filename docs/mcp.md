@@ -389,7 +389,7 @@ snapshot-and-ref design of agent-desktop.
 
 | Tool | What it does |
 |---|---|
-| `mobile_session_start` | Takes the device lease, launches the app, and returns the first snapshot. Parameters: `package`, `platform`, `serial`, `allowed_packages`, `allow_consent` (default `true`), `allow_purchase` (default `true`), `allow_delete_account`, `allow_transfer` and `allow_store_checkout` (all default `true`; the store sheet only with a test payment; use a disposable named account when a session may delete it or move its balance), `case_ids`. |
+| `mobile_session_start` | Takes the device lease, launches the app, and returns the first snapshot. Parameters: `package`, `platform`, `serial`, `allowed_packages`, `allow_consent` (default `true`), `allow_purchase` (default `true`), `allow_delete_account`, `allow_transfer` and `allow_store_checkout` (all default `true`; the store sheet only with a test payment; use a disposable named account when a session may delete it or move its balance), `case_ids`. The reply carries `code_warning` when the Scout code on disk changed after this server started: reload the server before testing a fix. |
 | `mobile_snapshot` / `mobile_find` | Observes the screen. Controls come back with refs such as `@s1a2b3c4d5:e3`, plus page text and the foreground app. `include_bounds=true` adds bounds and class. |
 | `mobile_tap`, `mobile_type`, `mobile_clear`, `mobile_swipe`, `mobile_back` | Performs one action, waits for the screen to settle, and returns the settled screen as a new snapshot. |
 | `mobile_long_press` | Presses and holds a control (`ref`) or a unique piece of visible text (`text`, exact match) for `hold_ms` (300–2000, default 800), for actions that open on a long press, such as a comment's Edit/Delete sheet. The tap guards apply, and text that appears more than once is refused with `AMBIGUOUS_TARGET`. The draft turns it into a typed `LONG_PRESS` step (capability `long_press`): a ref becomes the control's resource ID or label, and text replays on that exact text at a point clear of nearby controls. |
@@ -751,7 +751,9 @@ advertised for iOS. Existing iOS and Android aliases remain available.
 because Enter only reaches a focused field and Appium can type without focusing it. Typed text is ordinary case data:
 credential and private-code fields and locally configured credentials are refused, and the
 field must then hold exactly that text. A selector may use `text_starts_with`, or an
-`EditText` `class_name` alone. `appear_ms` waits for a control that is briefly covered, and
+`EditText` `class_name` alone. A selector must match one control; `nth` (1–20) instead picks the Nth of several
+identical matches, counted top to bottom then left to right, and the step stops when fewer are on screen. Driver-mode
+drafts set it when the tapped control had identical twins, with a review note. `appear_ms` waits for a control that is briefly covered, and
 `optional` skips a `TAP` whose control does not appear (once the screen has stayed the same for 2 s, or at
 `timeout_ms`); with `only_if_text` it is skipped at once unless that text is on screen, for steps that serve a
 screen that only sometimes shows. `REQUIRE` (`require_text`,
