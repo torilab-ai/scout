@@ -25,6 +25,9 @@ class Selector(Strict):
     text: str = Field(default='', max_length=240)
     text_starts_with: str = Field(default='', max_length=240)
     class_name: str = Field(default='', max_length=240)
+    # 0: the selector must match exactly one control. N: the Nth of several identical matches, top to bottom then left
+    # to right (three "Mio" rows in an inbox); replay stops when fewer than N match.
+    nth: int = Field(default=0, ge=0, le=20)
     @model_validator(mode='after')
     def grounded(self):
         # A text field's label is its current value, so a field may be selected by class alone; ambiguity still blocks.

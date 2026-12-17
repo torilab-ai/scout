@@ -422,7 +422,7 @@ class DriverSession(WebSessionMixin):
                 continue
             if entry.get('foreground') and not self._same_app(entry['foreground']) and entry.get('operation') not in {None, 'OBSERVE'}:
                 draft['review'].append(f"Step {entry['step']}: acted in {entry['foreground']}; declare it under external_flows before this path can run.")
-            if entry.get('twins', 1) > 1:
+            if entry.get('twins', 1) > 1 and not entry.get('nth'):
                 draft['review'].append(f"Step {entry['step']}: {entry.get('label')!r} had {entry['twins']} identical controls on screen; its selector is ambiguous until you narrow it.")
         if self.checks:
             # The session's checks become the case's checkpoints; replays evaluate them the same literal way.
@@ -722,9 +722,12 @@ class DriverSession(WebSessionMixin):
         return data
 
     def _element_entry(self, operation: str, element: Element, screen: Screen, ref: str) -> dict[str, Any]:
-        twins = sum(identity(other) == identity(element) for other in screen.elements)
+        same = sorted((other for other in screen.elements if identity(other) == identity(element)), key=lambda other: (other.bounds[1], other.bounds[0]))
+        twins = len(same)
+        # Which of the identical controls, in the order a saved path's `nth` counts them (top, then left).
+        nth = next((number for number, other in enumerate(same, 1) if other.bounds == element.bounds), 0) if twins > 1 else 0
         return {'operation': operation, 'ref': ref, 'label': self.agent.redact(element.label), 'resource_id': element.resource_id,
-                'class_name': element.class_name, 'target_bounds': list(element.bounds), 'twins': twins,
+                'class_name': element.class_name, 'target_bounds': list(element.bounds), 'twins': twins, **({'nth': nth} if nth else {}),
                 'foreground': self.snapshots[self.parse_ref(ref).group(1)].foreground}
 
     def _permission_dialog(self, screen: Screen, foreground: str) -> bool:
