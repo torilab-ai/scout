@@ -374,8 +374,7 @@ class DriverSession(WebSessionMixin):
         self.ended = {'session_id': self.id, 'run_id': self.run_id, 'status': result.get('status'), 'reason_code': result.get('reason_code'),
                       'actions': self.actions, 'tree_reads': self.tree_reads, 'images_viewed': self.images_viewed,
                       'steps': len(self.agent.history), 'typed_path': typed,
-                      'checks': [{key: verdict.get(key) for key in ('id', 'method', 'expected', 'state', 'required', 'verdict', 'reason', 'attempts') if key in verdict}
-                                 for verdict in self.agent.checkpoint_verdicts.values()]}
+                      'checks': [_brief_check(verdict) for verdict in self.agent.checkpoint_verdicts.values()]}
         if self.covers:
             recorded = {item['case_id']: item for item in covered}
             self.ended['covered_cases'] = [
@@ -1628,7 +1627,26 @@ def end(session_id: str) -> dict[str, Any]:
         dashboard = {'saving': f'Still saving to the dashboard in the background after {SYNC_WAIT_SECONDS}s. '
                                f'The local result is complete; call sync_run_result with run_id {session.run_id} '
                                'later if the run does not appear.'}
-    return ok('session_end', {**data, 'dashboard': dashboard})
+    return ok('session_end', {**data, 'dashboard': _brief_dashboard(dashboard)})
+
+
+def _brief_check(verdict: dict[str, Any]) -> dict[str, Any]:
+    """A check's outcome for the session_end reply. The typed path already lists each check's method and expectation,
+    so a satisfied check needs only its id; one that was not satisfied keeps what it expected and why."""
+    brief = {'id': verdict.get('id'), 'verdict': verdict.get('verdict')}
+    if verdict.get('verdict') != 'satisfied':
+        brief.update({key: verdict[key] for key in ('method', 'expected', 'state', 'required', 'reason') if verdict.get(key) not in (None, '')})
+    if (verdict.get('attempts') or 1) > 1:brief['attempts'] = verdict['attempts']
+    return brief
+
+
+def _brief_dashboard(value: Any) -> Any:
+    """The dashboard save as the host needs it: counts of uploaded files instead of their names, failures in full."""
+    if isinstance(value, list):return [_brief_dashboard(item) for item in value]
+    if not isinstance(value, dict):return value
+    brief = {key: _brief_dashboard(item) for key, item in value.items() if not (key == 'evidence_failures' and not item)}
+    if isinstance(value.get('uploaded_evidence'), list):brief['uploaded_evidence'] = len(value['uploaded_evidence'])
+    return brief
 
 
 def sessions() -> list[dict[str, Any]]:
