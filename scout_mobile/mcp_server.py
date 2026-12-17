@@ -2310,8 +2310,9 @@ def export_run_evidence_bundle(run_id: str) -> dict[str, Any]:
 
 
 @mcp.tool()
-def get_run_screenshot(run_id: str, filename: str) -> Image:
-    """Return a safe screenshot from a Scout run as an image for visual inspection."""
+def get_run_screenshot(run_id: str, filename: str, full_size: bool = False) -> Image:
+    """Return a safe screenshot from a Scout run as an image for visual inspection, scaled to a reading size (about
+    half a phone screen's pixels, so half the tokens). Pass full_size=true only when small detail decides the answer."""
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", run_id) or not re.fullmatch(r"\d{3}\.png", filename):
         raise ValueError("Invalid run ID or screenshot filename.")
     root = (ROOT / "runner-output").resolve()
@@ -2321,7 +2322,9 @@ def get_run_screenshot(run_id: str, filename: str) -> Image:
         raise ValueError("Screenshot not found.")
     from . import driver
     driver.note_image_viewed(run_id, filename)
-    return Image(data=path.read_bytes(), format="png")
+    from .reply_size import review_image
+    data, image_format = review_image(path.read_bytes(), full_size)
+    return Image(data=data, format=image_format)
 
 
 def _run_tools_in_threads() -> None:
@@ -2331,10 +2334,13 @@ def _run_tools_in_threads() -> None:
     import anyio.to_thread
     from functools import wraps
 
+    from .reply_size import compact_reply
+
     def threaded(fn):
         @wraps(fn)
         async def call(**kwargs):
-            return await anyio.to_thread.run_sync(lambda: fn(**kwargs))
+            # Every reply stays in the host's context: saved paths go out without their default-valued fields.
+            return compact_reply(await anyio.to_thread.run_sync(lambda: fn(**kwargs)))
         return call
 
     for tool in mcp._tool_manager.list_tools():
@@ -2672,18 +2678,21 @@ def mobile_batch(session_id: str, steps: list[dict[str, Any]], until_text: str |
 
 
 @mcp.tool(structured_output=False)
-def mobile_screenshot(session_id: str, view: bool = False, reason: str = '') -> Any:
+def mobile_screenshot(session_id: str, view: bool = False, reason: str = '', full_size: bool = False) -> Any:
     """Save the current screen as evidence and return its filename, not its pixels. You rarely need it: every action
     already saves a screenshot and returns the settled UI tree, so choose the next step from that tree and do not call
     this after an action. Pass view=true with a short `reason` only for a question the tree cannot answer (how something
-    looks, or a control with no label); the image is then returned, and the session records it as viewed.
-    Screens with credential fields or values are withheld."""
+    looks, or a control with no label); the image is then returned at a reading size (full_size=true for small detail),
+    and the session records it as viewed. Screens with credential fields or values are withheld."""
     from . import driver
     try:
         name, data = driver.screenshot(session_id, view, reason)
     except driver.DriverError as exc:
         raise ValueError(f'{exc.code}: {exc.message}') from None
-    return Image(data=data, format='png') if view else {'screenshot': name, 'image_returned': False}
+    if not view:return {'screenshot': name, 'image_returned': False}
+    from .reply_size import review_image
+    data, image_format = review_image(data, full_size)
+    return Image(data=data, format=image_format)
 
 
 @mcp.tool()
