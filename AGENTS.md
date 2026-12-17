@@ -214,7 +214,9 @@ mobile testing workflow for this repository.
 - Through MCP the assistant runs the test, not Jev. When asked to run a ticket or suite, drive every one of its cases
   yourself in driver mode, one case at a time on the phone: `get_test_case`, then `mobile_session_start` with
   `case_ids=[case]`, the setup (its `USE_BLOCK` setup blocks, `get_setup_block`) and the case's steps, `mobile_check`
-  `case_id` for each checkpoint on the screen where it should hold, then `mobile_session_end`. A helper agent per case
+  `case_id` for each checkpoint on the screen where it should hold, then `mobile_session_end`. To find its setup blocks,
+  call `list_setup_blocks` with the case's `case_id` and `workspace_id`: it returns in full only the blocks that case
+  needs (Jev's pick, with their `after` chains) and the rest by name, instead of every block of the app. A helper agent per case
   keeps the context small; give it the app facts already learned (screens, hidden controls, waits).
 - Run all of its cases. Never hand-pick a few, and never leave a case out because it has no saved path, was not
   explored, or failed before. Do not ask for approval to start or between cases.
