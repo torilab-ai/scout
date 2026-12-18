@@ -9,7 +9,7 @@ These are the rules for every session. Read a guide in `docs/agents/` only when 
 | When | Read |
 |---|---|
 | Defining, importing or editing cases; checkpoints from a design | `docs/agents/case-authoring.md` |
-| The user asks for an unattended prompt, case, suite or batch run; run verification and evidence exports | `docs/agents/unattended-runs.md` |
+| The user asks for an unattended prompt, case, suite or batch run; run verification, evidence exports, test results for QC | `docs/agents/unattended-runs.md` |
 | Network fixtures, traffic recording, scenario matrices | `docs/agents/fixtures.md` |
 | Picking, pinning or adding test accounts and actors | `docs/agents/accounts.md` |
 | A Scout tool errors, tools are missing, device or setup failures | `docs/agents/troubleshooting.md` |
@@ -45,7 +45,8 @@ These are the rules for every session. Read a guide in `docs/agents/` only when 
   of steps and for repetitive ones such as swiping until a text appears.
 - Record what the ticket expects with `mobile_check` (with `context_text` for the right screen); without checks the
   evidence is exploration-only. To test a saved case, pass its ID in `case_ids` and check its checkpoints with
-  `mobile_check` `case_id`, so the result is recorded on that case.
+  `mobile_check` `case_id`, so the result is recorded on that case. When testing from a QC list, start each check's `id`
+  with `qc<case number>_` (`qc49_toast`), so `start_qc_report` links its screenshots to that case.
 - A described (`classification`) checkpoint is first shown to Jev with that step's screenshot. When Jev is confident
   (0.8 or more) the check comes back `satisfied` with `judged_by: jev` and you need not open the image. Jev never fails
   a check: anything it is unsure of comes back `needs_review`. Open that screenshot with `get_run_screenshot` and

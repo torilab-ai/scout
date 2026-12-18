@@ -4,13 +4,14 @@ The names below are re-exported so code that imports them from scout_mobile.mcp_
 helper in the module that uses it (scout_mobile.mcp_tools.<group>), not here."""
 from __future__ import annotations
 
-from .mcp_tools import app, devices, cases, blocks, runs, review, accounts, sandbox, design, session
+from .mcp_tools import app, devices, cases, blocks, runs, review, qc, accounts, sandbox, design, session
 from .mcp_tools.app import *  # noqa: F401,F403
 from .mcp_tools.devices import *  # noqa: F401,F403
 from .mcp_tools.cases import *  # noqa: F401,F403
 from .mcp_tools.blocks import *  # noqa: F401,F403
 from .mcp_tools.runs import *  # noqa: F401,F403
 from .mcp_tools.review import *  # noqa: F401,F403
+from .mcp_tools.qc import *  # noqa: F401,F403
 from .mcp_tools.accounts import *  # noqa: F401,F403
 from .mcp_tools.sandbox import *  # noqa: F401,F403
 from .mcp_tools.design import *  # noqa: F401,F403

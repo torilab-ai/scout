@@ -49,4 +49,7 @@ batch the user asks for. Then:
   with `list_run_evidence`, `get_run_evidence`, or `export_run_evidence_bundle`. Use
   `export_project_report` when the user asks for an HTML summary of a project.
   Repair saved-run sync failures with `sync_run_result` without rerunning actions.
+- To hand test results to QC on a ticket, use `start_qc_report`, `list_run_steps`, `update_qc_report`,
+  `preview_qc_report` and `export_qc_report`. Name the build that was really tested, look at every chosen screenshot,
+  and open the exported `index.html` once. Post the zip and comment on the ticket only when the user asks.
 - Use `get_failure_investigation` for historical saved-run diagnostics.

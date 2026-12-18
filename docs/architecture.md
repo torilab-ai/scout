@@ -20,8 +20,8 @@ module has no layer.
 | 3 | intelligence | Model-backed judgment (Jev) | `judge/`: `model`, `checkpoints`, `starting_conditions`, `platform_comparison`, `block_picker`, `image_judge` |
 | 4 | runtime_services | Side services a run can start | `sandbox/`: `fixtures`, `routing`, `recording`, `variants`, `worker`, the mitmproxy `addon` and `recording_addon`; `services/`: `run_analysis`, `design_reference`, `design_checkpoints`, `uat_accounts`, `ticket_contracts` |
 | 5 | engine | Run orchestration | `engine/` (pipeline + nodes); `runner/`: `agent`, `execution_runtime`, `lifecycle`, `device_lease`, `capabilities`, `account_switch`; `driver/` (host-driven sessions: `session` core with `actions`, `checks` and `batch` mixins, `common` limits and errors, the session registry in `__init__`, and `web_actions` for web sessions) |
-| 6 | application | Jobs, sessions, dashboard sync | `jobs/`: `dashboard_client`, `dashboard_runtime`, `dashboard_jobs`, `batch`, `library_sessions`, `project_report` |
-| 7 | interfaces | Entry points | `__main__` (CLI), `mcp_server` (the `scout-mcp` entry point), `mcp_tools/` (the MCP tools, one module per group: devices, cases, blocks, runs, review, accounts, sandbox, design, session; `app` holds the server object and shared helpers), `local_server` |
+| 6 | application | Jobs, sessions, dashboard sync | `jobs/`: `dashboard_client`, `dashboard_runtime`, `dashboard_jobs`, `batch`, `library_sessions`, `project_report`, `qc_report` |
+| 7 | interfaces | Entry points | `__main__` (CLI), `mcp_server` (the `scout-mcp` entry point), `mcp_tools/` (the MCP tools, one module per group: devices, cases, blocks, runs, review, qc, accounts, sandbox, design, session; `app` holds the server object and shared helpers), `local_server` |
 
 A layer is assigned to a top-level module or folder; every module in a folder shares its layer.
 
