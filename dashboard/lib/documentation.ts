@@ -256,6 +256,7 @@ export const documentation: DocSection[] = [
         ['Driver mode', 'mobile_session_start · mobile_snapshot · mobile_find · mobile_tap · mobile_type · mobile_clear · mobile_swipe · mobile_back · mobile_wait · mobile_check · mobile_batch · mobile_screenshot · mobile_session_end · mobile_list_sessions'],
         ['Author & import', 'create_test_case · update_test_case · delete_test_case · validate_test_cases · import_test_cases · import_generated_test_cases · draft_typed_path · mark_generated_case_explored'],
         ['Design', 'list_design_screens · prepare_design_comparison · record_design_comparison · draft_checkpoints_from_design'],
+        ['Test report for QC', 'start_qc_report · list_run_steps · update_qc_report · preview_qc_report · export_qc_report'],
         ['Reports & housekeeping', 'export_project_report · clear_test_runs · reconcile_device_cleanup'],
         ['Runner & environment', 'get_runner_capabilities · get_runner_pipeline · diagnose_environment']
       ] },
