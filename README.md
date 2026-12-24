@@ -1,7 +1,5 @@
 # Scout
 
-[Source repository](https://github.com/NguyenKhacPhuc/scout)
-
 Scout is a mobile testing platform for Android and iOS. It brings test authoring, automation, checkpoint verification, evidence, sandbox scenarios, and human review into one workspace. Its future mascot is a curious fox that explores apps and investigates results.
 
 The current execution engine adapts the [Jev Ultrafast](https://github.com/browser-use/jev-ultrafast) observe–choose–act design with Appium device control. Jev is one component of Scout, alongside the dashboard, MCP tools, network sandbox, scenario matrices, and review workflows.
